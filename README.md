@@ -40,11 +40,13 @@ It provides mission designers with a quantitative framework to verify if mission
 
 ## 📚 Documentation
 
-For comprehensive information about MuSCAT, please explore the `/Documentation` folder where you'll find detailed documentation in PDF format. The documentation is organized into three chapters:
+For comprehensive information about MuSCAT, please explore the `/Documentation` folder:
 
-1. **Introduction & Architecture** - Overview of MuSCAT's design and capabilities
-2. **How to Implement a Mission** - Step-by-step guide to creating your own mission simulations
-3. **Code Generated Documentation** - Technical reference for MuSCAT's components and functions
+- **`MuSCAT_v2_Software_Architecture.pdf`** - the software architecture document:
+  1. **Introduction & Architecture** - Overview of MuSCAT's design and capabilities, and the coding conventions
+  2. **How to Implement a Mission** - Step-by-step guide to creating your own mission simulations
+  3. **Class Reference** - One section per class (environment, spacecraft physics, sensors and actuators, flight software): inputs, outputs, equations and known limits
+- **`MuSCAT_New_Mission_Skill.md`** - *Building a New Mission in MuSCAT*: a step-by-step guide and checklist for building a new mission (inputs to collect, folder layout, the mission file, the mission-specific functions of every class, recipes for Earth science, astrophysics and planetary missions, test phases, common pitfalls and code style). It can also be used directly as a [Claude Code](https://claude.com/claude-code) skill: copy it to `.claude/skills/muscat-new-mission/SKILL.md` in the folder that holds `muscat`.
 
 Also see paper: S. Bandyopadhyay, Y. Kumar Nakka, L. Fesq, S. Ardito, "Design and Development of MuSCAT: Multi-Spacecraft Concept and Autonomy Tool," AIAA Accelerating Space Commerce, Exploration, and New Discovery (ASCEND), 2024. ([DOI](https://doi.org/10.2514/6.2024-4805))
 
@@ -88,7 +90,8 @@ Ensure that you see the following folders inside `MuSCAT_Supporting_Files` folde
 - `Science_points` - Target points for scientific observations
 - `SPICE` - NASA's toolkit for solar system geometry calculations
 - `time` - Time reference data
-- `Stars` - Star catalog for attitude determination
+- `Stars` - Star catalogs for attitude determination
+- `planet3D` - Planet textures for the 3D views
 
 Download `mice` into the `SPICE` folder from [here](https://naif.jpl.nasa.gov/naif/toolkit_MATLAB.html)
 
@@ -203,10 +206,10 @@ MuSCAT's codebase is organized into logical modules that reflect spacecraft subs
 ### Code Composition
 
 - **MATLAB Files**: ~300 simulation modules across all directories
-- **Mission Scenarios**: 3 pre-configured example missions (DART, NISAR, NISAR 2SC)
+- **Mission Scenarios**: A few pre-configured example missions in `/Mission` (e.g. DART, NISAR, NISAR 2SC)
 - **Software Components**: 8 spacecraft software modules for attitude/orbit control, power, communications, etc.
-- **Hardware Models**: 23 sensor and actuator simulations including reaction wheels, thrusters, cameras
-- **Supporting Functions**: 10 directories with mathematical utilities, plotting functions, and conversions
+- **Hardware Models**: 24 sensor and actuator simulations including reaction wheels, thrusters, cameras, telescopes
+- **Supporting Functions**: 11 directories with mathematical utilities, plotting functions, and conversions
 
 The diagram below lists all of MuSCAT's classes, organized by the module they belong to.
 
@@ -276,13 +279,16 @@ This approach provides high fidelity for fast-changing attitude dynamics while m
 All MuSCAT components follow a consistent interface pattern that makes extending the framework straightforward:
 
 ```matlab
-% Standard update function pattern
-function func_main_component_name(obj, mission, i_SC, i_HW)
-    % Update component state based on current mission state
-    % ... component-specific logic ...
-    
-    % Store data if needed
-    func_store_data(obj, mission);
+% Standard update function pattern (a method of each class, called by main_v3.m)
+function obj = func_main_true_SC_star_tracker(obj, mission, i_SC)
+    switch obj.mode_true_SC_star_tracker_selector
+        case 'generic'
+            % ... the core model, which also calls func_update_true_SC_star_tracker_store ...
+        case 'mission specific'
+            % calls func_update_true_SC_star_tracker_<mode_selector_name> from the mission folder, then the store
+        otherwise
+            error('Star Tracker mode not defined!')
+    end
 end
 ```
 
@@ -290,7 +296,7 @@ end
 
 Implementing your own mission in MuSCAT is straightforward and follows this general process:
 
-1. **Start with a template**: Copy an existing mission file (e.g., `Mission_DART.m`) as a starting point
+1. **Start with a template**: Create a mission folder `MuSCAT_YourMission/` next to `muscat`, with `Mission/`, `Supporting_Functions/` and `Output/`, and copy an existing mission file (e.g., `Mission_DART.m`) into its `Mission/` folder as a starting point
 2. **Configure basic parameters**: Set mission name, spacecraft count, and time parameters
 3. **Define spacecraft properties**: Set physical properties, initial position, and attitude
 4. **Configure hardware**: Specify the sensors, actuators, and other components
@@ -306,15 +312,17 @@ init_data.mode_software_SC_control_attitude_selector = 'mission specific';
 init_data.mode_selector_name = 'YourCustomMode';
 
 % Add your implementation as a mission-specific function
-% (e.g., in Supporting_Functions/mission_specific/YourCustomMode/):
-function obj = func_update_software_SC_control_attitude_YourCustomMode(obj, mission, i_SC)
+% (in your mission folder, e.g. MuSCAT_YourMission/Supporting_Functions/):
+function obj = func_update_sw_SC_control_attitude_YourCustomMode(obj, mission, i_SC)
     % Your custom attitude control logic here
 end
 ```
 
+Every `True_SC_*` and `Software_SC_*` class has a `'generic'` and a `'mission specific'` mode. In `'mission specific'` mode it calls `func_update_<cls>_<mode_selector_name>` every time step (required), and optionally `func_<cls>_constructor_<mode_selector_name>` once and `func_update_<cls>_store_<mode_selector_name>` at storage steps, where `<cls>` is the short class name (e.g. `true_SC_camera`, `sw_SC_control_attitude`).
+
 MuSCAT's object-oriented design allows for modular extension, letting you customize specific components while keeping the core simulation engine intact.
 
-For a detailed guide on implementing missions, please refer to the comprehensive documentation in the `/Documentation` folder, which provides step-by-step instructions and examples.
+For a detailed guide on implementing missions, please refer to the comprehensive documentation in the `/Documentation` folder: Chapter 2 of `MuSCAT_v2_Software_Architecture.pdf`, and the step-by-step guide `MuSCAT_New_Mission_Skill.md`, which lists the exact function names and arguments for every class.
 
 ---
 

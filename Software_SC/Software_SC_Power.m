@@ -15,8 +15,9 @@ classdef Software_SC_Power < handle
         % step to determine if using instantaneous_data_rate_generated or
         % instantaneous_data_generated_per_sample, which is slow
 
-        mode_software_SC_power_selector % [string] Different power modes
-        % - 'Generic'
+        mode_software_SC_power_selector % [string] : Different power modes
+        % - 'generic' : mean_state_of_charge from the batteries (func_update_mean_SoC)
+        % - 'mission specific' : func_update_sw_SC_power_<mode_selector_name>
 
         %% [ ] Properties: Variables Computed Internally
 
@@ -28,7 +29,9 @@ classdef Software_SC_Power < handle
 
         data % Other useful data
 
-        mode_selector_name % [string] Alternative name of mode
+        mode_selector_name % [string] : Suffix of the mission-specific functions, from init_data.mode_selector_name (Optional, default = mission.name with spaces replaced by '_')
+
+        flag_mission_specific_storage_variables_exists % [Boolean] : 1 if func_update_sw_SC_power_store_<mode_selector_name> exists ('mission specific' mode only) #
 
         %% [ ] Properties: Storage Variables
 
@@ -59,7 +62,7 @@ classdef Software_SC_Power < handle
             if isfield(init_data, 'mode_selector_name')
                 obj.mode_selector_name = init_data.mode_selector_name;
             else
-                obj.mode_selector_name = mission.name;
+                obj.mode_selector_name = strrep(mission.name, ' ', '_');
             end
 
             % Update Mean SoC
@@ -70,6 +73,26 @@ classdef Software_SC_Power < handle
 
             obj.store.flag_executive = zeros(mission.storage.num_storage_steps, length(obj.flag_executive));
             obj.store.mean_state_of_charge = zeros(mission.storage.num_storage_steps, length(obj.mean_state_of_charge));
+
+            % Additional Mission-Specific Power Variables
+            obj.flag_mission_specific_storage_variables_exists = false;
+            switch obj.mode_software_SC_power_selector
+
+                case 'mission specific'
+                    [flag_constructor_exists, obj.flag_mission_specific_storage_variables_exists] = func_check_mission_specific_functions('sw_SC_power', obj.mode_selector_name, 'Power');
+
+                    if flag_constructor_exists
+                        func_name = ['func_sw_SC_power_constructor_', obj.mode_selector_name];
+                        this_func_handle = str2func(func_name);
+                        obj = this_func_handle(obj, init_data, mission, i_SC);
+                    end
+
+                case 'generic'
+                    % Do nothing!
+
+                otherwise
+                    disp('Additional Power constructor mode not defined!')
+            end
 
             % Update Storage
             obj = func_update_software_SC_power_store(obj, mission);
@@ -87,6 +110,13 @@ classdef Software_SC_Power < handle
             if mission.storage.flag_store_this_time_step == 1
                 obj.store.flag_executive(mission.storage.k_storage,:) = obj.flag_executive; % [Boolean]
                 obj.store.mean_state_of_charge(mission.storage.k_storage,:) = obj.mean_state_of_charge; % [percentage]
+
+                % Additional Mission-Specific Storage Variables
+                if obj.flag_mission_specific_storage_variables_exists
+                    func_name = ['func_update_sw_SC_power_store_', obj.mode_selector_name];
+                    this_func_handle = str2func(func_name);
+                    obj = this_func_handle(obj, mission);
+                end
             end
 
         end
@@ -101,11 +131,11 @@ classdef Software_SC_Power < handle
                 switch obj.mode_software_SC_power_selector
 
                     case 'mission specific'
-                        func_name = ['func_update_mean_SoC_', obj.mode_selector_name];
+                        func_name = ['func_update_sw_SC_power_', obj.mode_selector_name];
                         this_func_handle = str2func(func_name);
                         obj = this_func_handle(obj, mission, i_SC);
 
-                    case 'Generic'
+                    case 'generic'
                         % Update Mean SoC
                         obj = func_update_mean_SoC(obj, mission, i_SC);
                     

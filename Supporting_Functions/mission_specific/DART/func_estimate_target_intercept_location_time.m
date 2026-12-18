@@ -72,9 +72,21 @@ else
 end
 
 % Record the target body's position and velocity at the time of interception.
-% These values correspond to the time step with the minimum distance.
-obj.data.intercept_SB_position = target_pos_t0_tf(1:3, min_index);
-obj.data.intercept_SB_velocity = target_pos_t0_tf(4:6, min_index);
+% If the intercept time was moved away from the minimum-distance sample (cases 1 and 2), propagate the target to the
+% new time, so that the aim point and the intercept time agree.
+dt_intercept = obj.data.time_intercept - mission.true_time.time; % [sec]
+if abs(dt_intercept - this_time_array(min_index)) < 1e-6
+    obj.data.intercept_SB_position = target_pos_t0_tf(1:3, min_index);
+    obj.data.intercept_SB_velocity = target_pos_t0_tf(4:6, min_index);
+else
+    this_time_array_intercept = linspace(0, dt_intercept, max(2, ceil(dt_intercept/60) + 1)); % [sec]
+    Sun_pos_intercept = cspice_spkezr('10', mission.true_time.date + this_time_array_intercept, 'J2000', 'NONE', '10');
+    [~, X] = ode113(@(t, X) func_orbit_SB_body(t, X, ...
+        mission.true_solar_system.SS_body{mission.true_solar_system.index_Sun}.mu, ...
+        Sun_pos_intercept, this_time_array_intercept), this_time_array_intercept, this_target_pos_vel_current, obj.data.options);
+    obj.data.intercept_SB_position = X(end, 1:3)';
+    obj.data.intercept_SB_velocity = X(end, 4:6)';
+end
 
 % Record the minimum distance at interception.
 obj.data.intercept_distance = min_distance;

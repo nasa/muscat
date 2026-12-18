@@ -60,14 +60,14 @@ mission.true_time = True_Time(init_data);
 init_data = [];
 init_data.time_step_storage = 0; % [sec] Use 0 to use the mission.true_time.time_step value
 init_data.time_step_storage_attitude = 0; % [sec] Use 0 to use the mission.true_time.time_step_attitude value
-init_data.flag_realtime_plotting = 1;      % [Boolean] Show mission data and attitude during sim
+init_data.flag_realtime_plotting = 0;      % [Boolean] Show mission data and attitude during sim
 init_data.wait_time_realtime_plotting = 60*60; % [sec] Wait time between plots (Optional)
 init_data.flag_save_plots = 1; % [Boolean] 1: Save them (takes little time), 0: Doesnt save them (Optional)
 init_data.flag_save_video = 0; % [Boolean]1 1: Save them (takes a lot more time), 0: Doesnt save them (Optional)
 init_data.quiver_auto_scale_factor = 1;    % (Optional)
 init_data.mode_storage_viz_selector = 'mission specific'; % Use mission-specific viz code
 
-init_data.flag_write_report = 1; % [Boolean] : 1 = Enable report writing
+init_data.flag_write_report = 0; % [Boolean] : 1 = Enable report writing
 init_data.report_authors = 'Pedro Neves and Saptarshi Bandyopadhyay';
 
 mission.storage = Storage(init_data, mission);
@@ -244,7 +244,7 @@ init_data.shape_model{1}.Faces = [1 2 3;
     5 8 7];
 init_data.shape_model{1}.Face_reflectance_factor = 0.6*ones(size(init_data.shape_model{1}.Faces,1),1);
 init_data.shape_model{1}.type = 'cuboid';
-init_data.shape_model{1}.mass = 2142; % [kg] Dry mass
+init_data.shape_model{1}.mass = 2142/4; % [kg] Dry mass of the bus (2142 kg) split equally over the 4 bus parts
 init_data.shape_model{1}.name = 'NISAR';
 
 % Computations required to have a regular octagon
@@ -288,7 +288,7 @@ init_data.shape_model{4}.Faces = [1 2 3;
 
 init_data.shape_model{4}.Face_reflectance_factor = 0.6*ones(size(init_data.shape_model{1}.Faces,1),1);
 init_data.shape_model{4}.type = 'cuboid';
-init_data.shape_model{4}.mass = 2142; % [kg] Dry mass
+init_data.shape_model{4}.mass = 2142/4; % [kg] Dry mass of the bus (2142 kg) split equally over the 4 bus parts
 init_data.shape_model{4}.name = 'NISAR';
 
 % Bus (middle) body shape model
@@ -317,7 +317,7 @@ init_data.shape_model{5}.Faces = [1 2 3;
     5 8 7];
 init_data.shape_model{5}.Face_reflectance_factor = 0.6*ones(size(init_data.shape_model{1}.Faces,1),1);
 init_data.shape_model{5}.type = 'cuboid';
-init_data.shape_model{5}.mass = 2142; % [kg] Dry mass
+init_data.shape_model{5}.mass = 2142/4; % [kg] Dry mass of the bus (2142 kg) split equally over the 4 bus parts
 init_data.shape_model{5}.name = 'NISAR';
 
 % Bus (top) body shape model
@@ -346,7 +346,7 @@ init_data.shape_model{6}.Faces = [1 2 3;
     5 8 7];
 init_data.shape_model{6}.Face_reflectance_factor = 0.6*ones(size(init_data.shape_model{1}.Faces,1),1);
 init_data.shape_model{6}.type = 'cuboid';
-init_data.shape_model{6}.mass = 2142; % [kg] Dry mass
+init_data.shape_model{6}.mass = 2142/4; % [kg] Dry mass of the bus (2142 kg) split equally over the 4 bus parts
 init_data.shape_model{6}.name = 'NISAR';
 
 
@@ -444,13 +444,8 @@ init_data.shape_model{3}.type = 'cuboid';
 init_data.shape_model{3}.mass = 80;
 init_data.shape_model{3}.name = 'Reflector';
 
-% Additional mass components
-init_data.mass.supplement{1}.mass = 40; % [kg]
-init_data.mass.supplement{1}.location = [ (5.5/2) + (9/2), 0, 0 ]; % [m]
-init_data.mass.supplement{1}.MI_over_m = zeros(3,3); % [m^2]
-init_data.mass.supplement{2}.mass = 80; % [kg]
-init_data.mass.supplement{2}.location = [ (5.5/2) + 9, 0, 0 ]; % [m]
-init_data.mass.supplement{2}.MI_over_m = zeros(3,3); % [m^2]
+% Boom and reflector masses are in shape_model{2} and {3} (no supplement: it would count them twice)
+init_data.mass = [];
 
 
 init_data.mode_COM_selector = 'update';  % Compute Center of Mass dynamically
@@ -470,7 +465,6 @@ init_data.num_hardware_exists.num_onboard_memory = 1;
 init_data.num_hardware_exists.num_sun_sensor = 0;
 init_data.num_hardware_exists.num_star_tracker = 0;
 init_data.num_hardware_exists.num_imu = 0;
-init_data.num_hardware_exists.num_micro_thruster = 0; % Failed attempt
 init_data.num_hardware_exists.num_chemical_thruster = 0;
 init_data.num_hardware_exists.num_reaction_wheel = 0;
 init_data.num_hardware_exists.num_communication_link = 2*mission.true_ground_station.num_GS_radio_antenna;
@@ -557,7 +551,7 @@ mission.true_SC{i_SC}.true_SC_power = True_SC_Power(init_data, mission);
 %% Initialize First Spacecraft's Data
 
 init_data = [];
-init_data.mode_true_SC_data_handling_selector = 'Generic';
+init_data.mode_true_SC_data_handling_selector = 'generic';
 mission.true_SC{i_SC}.true_SC_data_handling = True_SC_Data_Handling(init_data, mission);
 
 %% Initialize First Spacecraft's Radio Antenna
@@ -732,7 +726,7 @@ for i_HW = 1:1:mission.true_SC{i_SC}.true_SC_body.num_hardware_exists.num_onboar
     init_data = [];
     init_data.instantaneous_power_consumed = 0.1; % [W]
     init_data.instantaneous_data_rate_generated = (1e-3)*16; % [kbps] i.e. 2 Bytes per sec
-    init_data.mode_true_SC_onboard_clock_selector = 'Simple';
+    init_data.mode_true_SC_onboard_clock_selector = 'generic';
     init_data.measurement_wait_time = 0; % [sec]
 
     mission.true_SC{i_SC}.true_SC_onboard_clock{i_HW} = True_SC_Onboard_Clock(init_data, mission, i_SC, i_HW);
@@ -745,7 +739,7 @@ for i_HW = 1:1:mission.true_SC{i_SC}.true_SC_body.num_hardware_exists.num_camera
 
     init_data = [];
     init_data.instantaneous_power_consumed = 10; % [W] https://dragonflyaerospace.com/products/caiman/
-    init_data.mode_true_SC_camera_selector = 'Simple';
+    init_data.mode_true_SC_camera_selector = 'generic';
     init_data.measurement_wait_time = 60; % [sec] -> This was 10x60 but in the v1 is 60 only and that is how switch mode is implemented
 
     init_data.location = [0.3 0.1 0.05]; % [m]
@@ -857,7 +851,7 @@ for i_HW = 1:1:mission.true_SC{i_SC}.true_SC_body.num_hardware_exists.num_imu
 
     init_data.instantaneous_power_consumed = 2.5; % [W]
     init_data.instantaneous_data_generated_per_sample = (3 + 1)*16e-3; % [kb] : 3 angular velocity + 1 time vector, each of 16-bit depth
-    init_data.mode_true_SC_imu_selector = 'Simple';
+    init_data.mode_true_SC_imu_selector = 'generic';
     init_data.measurement_wait_time = 0.1; % [sec]
     init_data.measurement_noise = 2e-5; % [rad/sec]
 
@@ -867,85 +861,6 @@ for i_HW = 1:1:mission.true_SC{i_SC}.true_SC_body.num_hardware_exists.num_imu
     mission.true_SC{i_SC}.true_SC_imu{i_HW} = True_SC_IMU(init_data, mission, i_SC, i_HW);
 
 end
-
-%% Initialize First Spacecraft's Micro Thrusters (to be finished later)
-
-for i_HW = 1:1:mission.true_SC{i_SC}.true_SC_body.num_hardware_exists.num_micro_thruster
-
-    init_data = [];
-
-    init_data.instantaneous_power_consumption = 50; % Watts
-    init_data.instantaneous_data_generated_per_sample = (3)*16e-3; % [kb] : thrust + health + temperature, each of 16-bit depth
-    init_data.mode_true_SC_micro_thruster_selector = 'Simple'; % Mode (Truth/Simple)
-    init_data.thruster_noise = 100*(1e-6); % Noise level [N](unit depends on implementation)
-
-    init_data.micro_thruster_ISP = 220; % [sec]
-
-    if i_HW <= 11
-        init_data.minimum_thrust = 0.1;  % [N] minimum for 11 N thrusters
-        init_data.maximum_thrust = 11;   % [N] max thrust for these thrusters
-    else
-        init_data.minimum_thrust = 0.01; % [N] min for 1 N thrusters
-        init_data.maximum_thrust = 1;    % [N] max thrust for these thrusters
-    end
-
-    init_data.command_wait_time = 0.5; % Seconds between commands
-
-    switch i_HW
-        case 1
-            init_data.location = [1.0, 0.5, 0.2];
-            init_data.orientation = [1 0 0];
-        case 2
-            init_data.location = [1.0, -0.5, 0.2];
-            init_data.orientation = [-1 0 0];
-        case 3
-            init_data.location = [-1.0, 0.5, 0.2];
-            init_data.orientation = [0 1 0];
-        case 4
-            init_data.location = [-1.0, -0.5, 0.2];
-            init_data.orientation = [0 -1 0];
-        case 5
-            init_data.location = [0.5, 1.0, 0.5];
-            init_data.orientation = [0 0 1];
-        case 6
-            init_data.location = [0.5, -1.0, 0.5];
-            init_data.orientation = [0 0 -1];
-        case 7
-            init_data.location = [0.0, 0.5, -0.5];
-            init_data.orientation = [1 0 0];
-        case 8
-            init_data.location = [0.0, -0.5, -0.5];
-            init_data.orientation = [-1 0 0];
-        case 9
-            init_data.location = [0.5, 0.0, -0.5];
-            init_data.orientation = [0 1 0];
-        case 10
-            init_data.location = [-0.5, 0.0, -0.5];
-            init_data.orientation = [0 -1 0];
-        case 11
-            init_data.location = [0.0, 0.0, 1.0];
-            init_data.orientation = [0 0 1];
-            % Last four thrusters (1 N)
-        case 12
-            init_data.location = [0.25, 0.25, 0.2];
-            init_data.orientation = [1 0 0];
-        case 13
-            init_data.location = [0.25, -0.25, 0.2];
-            init_data.orientation = [-1 0 0];
-        case 14
-            init_data.location = [-0.25, 0.25, 0.2];
-            init_data.orientation = [0 1 0];
-        case 15
-            init_data.location = [-0.25, -0.25, 0.2];
-            init_data.orientation = [0 -1 0];
-        otherwise
-            error('Should not reach here!')
-    end
-
-    mission.true_SC{i_SC}.true_SC_micro_thruster{i_HW} = True_SC_Micro_Thruster(init_data, mission, i_SC, i_HW);
-
-end
-
 
 %% Initialize the Reaction Wheels  (finish later - positions/orientations to be completed)
 
@@ -1065,7 +980,7 @@ for i_HW = 1:1:mission.true_SC{i_SC}.true_SC_body.num_hardware_exists.num_remote
             init_data.name = 'L-band SAR';
             init_data.instantaneous_power_consumed = 3000; % [W] realistic L-band power consumption
             init_data.instantaneous_data_rate_generated = 4e5; % [kbps] 35 Tb in 1 day
-            init_data.mode_true_SC_remote_sensing_selector = 'Generic';
+            init_data.mode_true_SC_remote_sensing_selector = 'generic';
             init_data.measurement_wait_time = 0; % [sec]
 
             % Taken from reflector
@@ -1083,8 +998,8 @@ for i_HW = 1:1:mission.true_SC{i_SC}.true_SC_body.num_hardware_exists.num_remote
             % S-band SAR on front of spacecraft (X=about 2.75 m, forward)
             init_data.name = 'S-band SAR';
             init_data.instantaneous_power_consumed = 13000; % [W] higher power S-band transmitter
-            init_data.instantaneous_data_rate_generated = 6.43e6; % [kbps] ~1 Gbps approx.
-            init_data.mode_true_SC_remote_sensing_selector = 'Generic';
+            init_data.instantaneous_data_rate_generated = 6.43e6; % [kbps] ~6.4 Gbps
+            init_data.mode_true_SC_remote_sensing_selector = 'generic';
             init_data.measurement_wait_time = 0; % [sec]
 
             % Taken from reflector
@@ -1119,9 +1034,9 @@ for i_HW = 1:1:mission.true_SC{i_SC}.true_SC_body.num_hardware_exists.num_commun
         init_data.RX_spacecraft_Radio_HW = ceil(i_HW/2);  % Using GS antenna 1
 
         if ~isempty(strfind(mission.true_GS_radio_antenna{init_data.RX_spacecraft_Radio_HW}.name, 'India'))
-            init_data.given_data_rate = 2.9e9;         % [kbps] Downlink data rate at India is 2.9Gbps
+            init_data.given_data_rate = 2.9e6;         % [kbps] Downlink data rate at India is 2.9 Gbps
         elseif ~isempty(strfind(mission.true_GS_radio_antenna{init_data.RX_spacecraft_Radio_HW}.name, 'NEN'))
-            init_data.given_data_rate = 4e9;         % [kbps] Downlink data rate at NEN is 4Gbps
+            init_data.given_data_rate = 4e6;         % [kbps] Downlink data rate at NEN is 4 Gbps
         else
             error('Data rate not defined!')
         end
@@ -1138,7 +1053,7 @@ for i_HW = 1:1:mission.true_SC{i_SC}.true_SC_body.num_hardware_exists.num_commun
     end
 
     init_data.flag_compute_data_rate = 0;      % Use given data rate instead of computing
-    init_data.mode_true_SC_communication_link_selector = 'Generic';
+    init_data.mode_true_SC_communication_link_selector = 'generic';
 
     % Create communication link object
     mission.true_SC{i_SC}.true_SC_communication_link{i_HW} = True_SC_Communication_Link(init_data, mission, i_SC, i_HW);
@@ -1208,7 +1123,7 @@ mission.true_SC{i_SC}.software_SC_communication = Software_SC_Communication(init
 %% Spacecraft Software: Power Management Configuration
 
 init_data = [];
-init_data.mode_software_SC_power_selector = 'Generic';
+init_data.mode_software_SC_power_selector = 'generic';
 init_data.instantaneous_data_generated_per_sample = (1e-3)*8*2;  % [kb] 2 Bytes per sample
 
 mission.true_SC{i_SC}.software_SC_power = Software_SC_Power(init_data, mission, i_SC);
@@ -1216,7 +1131,7 @@ mission.true_SC{i_SC}.software_SC_power = Software_SC_Power(init_data, mission, 
 %% Spacecraft Software: Data Handling Configuration
 
 init_data = [];
-init_data.mode_software_SC_data_handling_selector = 'Generic';
+init_data.mode_software_SC_data_handling_selector = 'generic';
 init_data.instantaneous_data_generated_per_sample = (1e-3)*8*2;  % [kb] 2 Bytes per sample
 
 mission.true_SC{i_SC}.software_SC_data_handling = Software_SC_Data_Handling(init_data, mission, i_SC);

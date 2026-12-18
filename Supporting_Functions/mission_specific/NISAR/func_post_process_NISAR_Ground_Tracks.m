@@ -77,6 +77,6 @@ if mission.storage.plot_parameters.flag_save_plots == 1
 end
 
 if ~isempty(mission.true_time.store.date(find(ROI_idx,1)))
-    ROI_UTC_Time = sec2cal(mission.true_time.store.date(find(ROI_idx,1)))
+    ROI_UTC_Time = func_date_to_string(mission.true_time.store.date(find(ROI_idx,1)))
     % Should be around 11am/11pm UTC time for 6am/6pm CDT local time
 end

@@ -20,7 +20,10 @@ classdef True_SC_RCS_Thruster < handle
                                     % step to determine if using instantaneous_data_rate_generated or
                                     % instantaneous_data_generated_per_sample, which is slow
 
-        mode_true_SC_RCS_thruster_selector % Mode (Truth/Simple)
+        mode_true_SC_RCS_thruster_selector % [string] : RCS Thruster mode
+        % - 'generic' : func_update_true_SC_RCS_thruster_generic
+        % - 'mission specific' : func_update_true_SC_RCS_thruster_<mode_selector_name>, then the store
+        % (Optional, default = 'generic')
 
         thruster_noise                   % [N] : Added to every dimension of commanded_thrust
 
@@ -32,12 +35,17 @@ classdef True_SC_RCS_Thruster < handle
 
         orientation                      % [Unit vector] : Normal vector of thrust in body frame B
 
-        location                         % [m] : Location of actuator, in body frame B
+        mass % [kg] : Mass of this hardware, added to the SC by True_SC_Body (Optional, default = 0)
+
+        location % [m] : Location in body frame B (required); its mass is added to the SC here
 
         desired_fuel_tank                % [integer] : Desired fuel tank for this thruster
 
 
         %% [ ] Properties: Variables Computed Internally
+
+        flag_location_at_COM % [Boolean] : 1 if init_data.location was not given (the hardware is taken to be at the SC
+        % center of mass and location is set to the body location_COM at construction) #
 
         instantaneous_data_volume        % [kb]
         
@@ -67,6 +75,12 @@ classdef True_SC_RCS_Thruster < handle
         fuel_consumed_per_firing         %[kg] : Amount of fuel consumed in current firing
         total_fuel_consumed              %[kg] : Total fuel consumed by this thruster
 
+        data % [struct] : Other useful mission-specific data, from init_data.data (Optional, default = [])
+
+        mode_selector_name % [string] : Suffix of the mission-specific functions, from init_data.mode_selector_name (Optional, default = mission.name with spaces replaced by '_')
+
+        flag_mission_specific_storage_variables_exists % [Boolean] : 1 if func_update_true_SC_RCS_thruster_store_<mode_selector_name> exists ('mission specific' mode only) #
+
         %% [ ] Properties: Storage Variables
 
         store
@@ -79,6 +93,25 @@ classdef True_SC_RCS_Thruster < handle
         % Construct an instance of this class
 
         function obj = True_SC_RCS_Thruster(init_data, mission, i_SC, i_MT)
+
+            if isfield(init_data, 'mode_true_SC_RCS_thruster_selector')
+                obj.mode_true_SC_RCS_thruster_selector = init_data.mode_true_SC_RCS_thruster_selector; % [string]
+            else
+                obj.mode_true_SC_RCS_thruster_selector = 'generic';
+            end
+
+            if isfield(init_data, 'data')
+                obj.data = init_data.data;
+            else
+                obj.data = [];
+            end
+
+            if isfield(init_data, 'mode_selector_name')
+                obj.mode_selector_name = init_data.mode_selector_name;
+            else
+                obj.mode_selector_name = strrep(mission.name, ' ', '_');
+            end
+
             if isfield(init_data, 'name')
                 obj.name = init_data.name;
             else
@@ -89,8 +122,8 @@ classdef True_SC_RCS_Thruster < handle
             obj.instantaneous_power_consumption = init_data.instantaneous_power_consumption; % Watts
             obj.instantaneous_power_consumed = init_data.instantaneous_power_consumption; % Watts
             obj.instantaneous_data_generated_per_sample = init_data.instantaneous_data_generated_per_sample; % Kb
-            obj.mode_true_SC_RCS_thruster_selector = init_data.mode_true_SC_RCS_thruster_selector; % Mode (Truth/Simple)
-            obj.location = init_data.location; % Meters (body frame)
+            % Mass and location (location required; mass optional; added to the SC by True_SC_Body)
+            obj = func_initialize_hardware_mass_location(obj, init_data, mission, i_SC, 1);
 
             obj.orientation = init_data.orientation; % Unit vector (body frame)
             obj.orientation = obj.orientation / norm(obj.orientation); % Normalize
@@ -129,6 +162,26 @@ classdef True_SC_RCS_Thruster < handle
             obj.store.fuel_consumed_per_firing = zeros(mission.storage.num_storage_steps_attitude,1);
             obj.store.total_fuel_consumed = zeros(mission.storage.num_storage_steps_attitude,1);
 
+            % Additional Mission-Specific RCS Thruster Variables
+            obj.flag_mission_specific_storage_variables_exists = false;
+            switch obj.mode_true_SC_RCS_thruster_selector
+
+                case 'mission specific'
+                    [flag_constructor_exists, obj.flag_mission_specific_storage_variables_exists] = func_check_mission_specific_functions('true_SC_RCS_thruster', obj.mode_selector_name, 'RCS Thruster');
+
+                    if flag_constructor_exists
+                        func_name = ['func_true_SC_RCS_thruster_constructor_', obj.mode_selector_name];
+                        this_func_handle = str2func(func_name);
+                        obj = this_func_handle(obj, init_data, mission, i_SC, i_MT);
+                    end
+
+                case {'generic'}
+                    % Do nothing!
+
+                otherwise
+                    disp('Additional RCS Thruster constructor mode not defined!')
+            end
+
             % Update storage
             func_update_true_SC_RCS_thruster_store(obj, mission);
             
@@ -150,6 +203,13 @@ classdef True_SC_RCS_Thruster < handle
             obj.store.control_force_MT(mission.storage.k_storage_attitude,:) = obj.control_force_MT;
             obj.store.fuel_consumed_per_firing(mission.storage.k_storage_attitude,:) = obj.fuel_consumed_per_firing;
             obj.store.total_fuel_consumed(mission.storage.k_storage_attitude,:) = obj.total_fuel_consumed;
+
+            % Additional Mission-Specific Storage Variables
+            if obj.flag_mission_specific_storage_variables_exists
+                func_name = ['func_update_true_SC_RCS_thruster_store_', obj.mode_selector_name];
+                this_func_handle = str2func(func_name);
+                obj = this_func_handle(obj, mission);
+            end
         end
         
         %% [ ] Methods: Reset         
@@ -174,8 +234,32 @@ classdef True_SC_RCS_Thruster < handle
         end
 
         %% [ ] Methods: Main
+        % Run the generic update (func_update_true_SC_RCS_thruster_generic), or the mission-specific update
+        % (func_update_true_SC_RCS_thruster_<mode_selector_name>) followed by the store. Called every attitude loop time step
+        function obj = func_main_true_SC_RCS_thruster(obj, mission, i_SC, i_HW)
 
-        function func_main_true_SC_RCS_thruster(obj, mission, i_SC, ~)
+            switch obj.mode_true_SC_RCS_thruster_selector
+
+                case 'generic'
+                    obj = func_update_true_SC_RCS_thruster_generic(obj, mission, i_SC);
+
+                case 'mission specific'
+                    func_name = ['func_update_true_SC_RCS_thruster_', obj.mode_selector_name];
+                    this_func_handle = str2func(func_name);
+                    obj = this_func_handle(obj, mission, i_SC, i_HW);
+
+                    % Update Storage
+                    obj = func_update_true_SC_RCS_thruster_store(obj, mission);
+
+                otherwise
+                    error('RCS Thruster mode not defined!')
+            end
+
+        end
+
+        %% [ ] Methods: Generic Update
+        % Generic RCS Thruster update
+        function obj = func_update_true_SC_RCS_thruster_generic(obj, mission, i_SC)
             % Main function for True_SC_RCS_Thruster
             % Controls thrust application, power consumption, and data generation.
         

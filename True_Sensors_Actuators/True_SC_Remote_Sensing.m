@@ -17,16 +17,21 @@ classdef True_SC_Remote_Sensing < handle
         % step to determine if using instantaneous_data_rate_generated or
         % instantaneous_data_generated_per_sample, which is slow
 
-        mode_true_SC_remote_sensing_selector % [string]
+        mode_true_SC_remote_sensing_selector % [string] : Remote Sensing mode
+        % - 'generic' : func_update_true_SC_remote_sensing_generic
+        % - 'mission specific' : func_update_true_SC_remote_sensing_<mode_selector_name>
 
         measurement_wait_time % [sec]
 
-        location % [m] : Location of sensor, in body frame B
+        mass % [kg] : Mass of this hardware, added to the SC by True_SC_Body (Optional, default = 0)
+
+        location % [m] : Location in body frame B, where its mass is added to the SC (Optional, default = the SC center of
+        % mass: then its mass is added to total_mass only, not to the COM or MI)
 
         orientation % [unit vector] : Normal vector from location
 
-        field_of_view % [deg] : Field of view (FOV) of the remote sensing instrument in deg
-        % Set to 0 to select the cloest point
+        field_of_view % [deg] : Half-angle of the remote sensing cone around the boresight (orientation)
+        % Set to 0 to observe only the visible point (inside the limb) closest to the boresight
 
         flag_show_coverage_plot % [Boolean] : 1 = Shows the remote sensing coverage plot
 
@@ -35,6 +40,9 @@ classdef True_SC_Remote_Sensing < handle
         num_points % [integer] Number of points in mesh
 
         %% [ ] Properties: Variables Computed Internally
+
+        flag_location_at_COM % [Boolean] : 1 if init_data.location was not given (the hardware is taken to be at the SC
+        % center of mass and location is set to the body location_COM at construction) #
 
         name % [string] 'Remote Sensing i'
 
@@ -47,6 +55,8 @@ classdef True_SC_Remote_Sensing < handle
         measurement_vector % [Image]
 
         measurement_time % [sec] SC time when this measurement was taken
+
+        measurement_interval % [sec] : Time covered by this measurement: time_step if measurement_wait_time <= time_step, otherwise the time since the previous measurement, at most ceil(measurement_wait_time/time_step)*time_step. Data generated = instantaneous_data_rate_generated * measurement_interval #
 
         flag_executive % [Boolean] Executive has told this sensor/actuator to do its job
 
@@ -62,7 +72,9 @@ classdef True_SC_Remote_Sensing < handle
 
         data % Other useful data
 
-        mode_selector_name % [string] Alternative name of mode
+        mode_selector_name % [string] : Suffix of the mission-specific functions, from init_data.mode_selector_name (Optional, default = mission.name with spaces replaced by '_')
+
+        flag_mission_specific_storage_variables_exists % [Boolean] : 1 if func_update_true_SC_remote_sensing_store_<mode_selector_name> exists ('mission specific' mode only) #
 
         %% [ ] Properties: Storage Variables
 
@@ -95,7 +107,8 @@ classdef True_SC_Remote_Sensing < handle
 
             obj.flag_executive = 0;
 
-            obj.location = init_data.location; % [m]
+            % Mass and location (optional; added to the SC by True_SC_Body)
+            obj = func_initialize_hardware_mass_location(obj, init_data, mission, i_SC);
             obj.orientation = init_data.orientation; % [unit vector]
 
             obj.field_of_view = init_data.field_of_view; % [deg]
@@ -118,7 +131,7 @@ classdef True_SC_Remote_Sensing < handle
             if isfield(init_data, 'mode_selector_name')
                 obj.mode_selector_name = init_data.mode_selector_name;
             else
-                obj.mode_selector_name = mission.name;
+                obj.mode_selector_name = strrep(mission.name, ' ', '_');
             end
 
             % load the science points
@@ -145,6 +158,26 @@ classdef True_SC_Remote_Sensing < handle
             obj.store.flag_executive = zeros(mission.storage.num_storage_steps, length(obj.flag_executive));
             obj.store.instantaneous_data_rate_generated = zeros(mission.storage.num_storage_steps, length(obj.instantaneous_data_rate_generated)); % [kbps]
             obj.store.instantaneous_power_consumed = zeros(mission.storage.num_storage_steps, length(obj.instantaneous_power_consumed)); % [W]
+
+            % Additional Mission-Specific Remote Sensing Variables
+            obj.flag_mission_specific_storage_variables_exists = false;
+            switch obj.mode_true_SC_remote_sensing_selector
+
+                case 'mission specific'
+                    [flag_constructor_exists, obj.flag_mission_specific_storage_variables_exists] = func_check_mission_specific_functions('true_SC_remote_sensing', obj.mode_selector_name, 'Remote Sensing');
+
+                    if flag_constructor_exists
+                        func_name = ['func_true_SC_remote_sensing_constructor_', obj.mode_selector_name];
+                        this_func_handle = str2func(func_name);
+                        obj = this_func_handle(obj, init_data, mission, i_SC, i_HW);
+                    end
+
+                case {'generic'}
+                    % Do nothing!
+
+                otherwise
+                    disp('Additional Remote Sensing constructor mode not defined!')
+            end
 
             % Update Storage
             obj = func_update_true_SC_remote_sensing_store(obj, mission);
@@ -179,6 +212,13 @@ classdef True_SC_Remote_Sensing < handle
                     obj.store.instantaneous_power_consumed(mission.storage.k_storage,:) = obj.instantaneous_power_consumed; % [W]
                 end
 
+                % Additional Mission-Specific Storage Variables
+                if obj.flag_mission_specific_storage_variables_exists
+                    func_name = ['func_update_true_SC_remote_sensing_store_', obj.mode_selector_name];
+                    this_func_handle = str2func(func_name);
+                    obj = this_func_handle(obj, mission);
+                end
+
             end
 
         end
@@ -194,6 +234,12 @@ classdef True_SC_Remote_Sensing < handle
                 if (mission.true_time.time - obj.measurement_time) >= obj.measurement_wait_time
 
                     % Sufficient time has elasped for a new measurement
+                    if obj.measurement_wait_time <= mission.true_time.time_step
+                        obj.measurement_interval = mission.true_time.time_step; % [sec] A measurement every time step
+                    else
+                        measurement_period = ceil(obj.measurement_wait_time/mission.true_time.time_step)*mission.true_time.time_step; % [sec]
+                        obj.measurement_interval = min(mission.true_time.time - obj.measurement_time, measurement_period); % [sec]
+                    end
                     obj.measurement_time = mission.true_time.time; % [sec]
 
                     switch obj.mode_true_SC_remote_sensing_selector
@@ -203,14 +249,12 @@ classdef True_SC_Remote_Sensing < handle
                             this_func_handle = str2func(func_name);
                             obj = this_func_handle(obj, mission, i_SC);
 
-                        case 'Generic'
-                            obj = func_update_true_SC_remote_sensing_Generic(obj, mission, i_SC);
+                        case 'generic'
+                            obj = func_update_true_SC_remote_sensing_generic(obj, mission, i_SC);
 
                         otherwise
                             error('Remote Sensing mode not defined!')
                     end
-
-                    obj.prev_time_visualize_SC_remote_sensing_coverage_during_sim = -inf;
 
                 else
                     % Data not generated in this time step
@@ -249,7 +293,7 @@ classdef True_SC_Remote_Sensing < handle
 
         %% [ ] Methods: Update Generic Remote Sensing Coverage        
 
-        function obj = func_update_true_SC_remote_sensing_Generic(obj, mission, i_SC)
+        function obj = func_update_true_SC_remote_sensing_generic(obj, mission, i_SC)
 
             this_orientation = (mission.true_SC{i_SC}.true_SC_adc.rotation_matrix * obj.orientation')'; % [unit vector]
 
@@ -266,27 +310,30 @@ classdef True_SC_Remote_Sensing < handle
             limb_angle = acosd(mission.true_target{i_target}.radius/distance_SC_Target); % [deg]
 
             dot_prod_angle_array = real(acosd(this_pos_points_normalized * this_SC_relative_position_normalize')); % [deg] angle between the vectors SC-Target center and mesh_point-Target center
-            idx_array = logical(dot_prod_angle_array <= limb_angle);
+            idx_limb_array = logical(dot_prod_angle_array <= limb_angle);
 
             % Accept Points within FOV
 
             this_pos_points_relative_SC = this_pos_points - this_SC_relative_position; % [km]
             this_pos_points_relative_SC_normalize = this_pos_points_relative_SC./vecnorm(this_pos_points_relative_SC,2,2); % [unit vector]
 
-            dot_prod_angle_array = real(acosd(this_pos_points_relative_SC_normalize * this_orientation')); % [deg] angle between the vectors SC-Target center and mesh_point-Target center
+            dot_prod_angle_array = real(acosd(this_pos_points_relative_SC_normalize * this_orientation')); % [deg] angle between the boresight and the SC-mesh_point vector
 
-            idx_array = idx_array & logical(dot_prod_angle_array <= obj.field_of_view);
+            idx_array = idx_limb_array & logical(dot_prod_angle_array <= obj.field_of_view);
 
             index_point_science_mesh = find(idx_array);
 
             % MONOSTATIC
 
-            if isempty(index_point_science_mesh)
-                % This is empty!
-
-                [min_angle,index_point_science_mesh] = min(dot_prod_angle_array);
-
+            if isempty(index_point_science_mesh) && (obj.field_of_view == 0)
+                % FOV = 0: observe the visible point (inside the limb) closest to the boresight
+                index_limb_points = find(idx_limb_array);
+                if ~isempty(index_limb_points)
+                    [~, i_min] = min(dot_prod_angle_array(index_limb_points));
+                    index_point_science_mesh = index_limb_points(i_min);
+                end
             end
+            % FOV > 0 and no visible point inside the FOV (e.g. pointing at space): nothing is observed
 
             for i = 1:1:length(index_point_science_mesh)
 
@@ -302,12 +349,18 @@ classdef True_SC_Remote_Sensing < handle
 
 
             if isfield(obj.data, 'instantaneous_data_rate_generated_per_SC_mode')
-                obj.instantaneous_data_rate_generated = obj.data.instantaneous_data_rate_generated_per_SC_mode(mission.true_SC{i_SC}.software_SC_executive.this_sc_mode_value); % [W]
+                obj.instantaneous_data_rate_generated = obj.data.instantaneous_data_rate_generated_per_SC_mode(mission.true_SC{i_SC}.software_SC_executive.this_sc_mode_value); % [kbps]
             end
 
-
-            % Update Data Generated
-            func_update_instantaneous_data_generated(mission.true_SC{i_SC}.true_SC_data_handling, obj, mission);
+            % Update Data Generated: rate * measurement_interval (the data handling class uses rate * time_step)
+            if obj.measurement_interval == mission.true_time.time_step
+                func_update_instantaneous_data_generated(mission.true_SC{i_SC}.true_SC_data_handling, obj, mission);
+            else
+                nominal_data_rate = obj.instantaneous_data_rate_generated; % [kbps]
+                obj.instantaneous_data_rate_generated = nominal_data_rate * obj.measurement_interval / mission.true_time.time_step; % [kbps]
+                func_update_instantaneous_data_generated(mission.true_SC{i_SC}.true_SC_data_handling, obj, mission);
+                obj.instantaneous_data_rate_generated = nominal_data_rate; % [kbps]
+            end
 
 
         end

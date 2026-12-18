@@ -50,6 +50,5 @@ shape.Vertices = shape.Vertices * rot' + pos';
 shape.r_CM = pos;
 shape.rot = rot;
 shape.I_over_m = rot * I_over_m * rot';
-shape.volume = L * W * H;
 
 end

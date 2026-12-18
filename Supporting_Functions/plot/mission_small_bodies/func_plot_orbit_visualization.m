@@ -119,7 +119,7 @@ if mission.storage.report_parameters.flag_write_report == 1
     mission.storage.report_parameters.Excel_Variable_Names{this_Excel_variable_count+1} = 'Date [UTC]';
     this_Excel_variable_count = length(mission.storage.report_parameters.Excel_Variable_Names);
     for i_k = 1:1:kd
-        mission.storage.report_parameters.Excel_cellData{i_k,this_Excel_variable_count} = sec2cal(mission.true_time.store.date(i_k));
+        mission.storage.report_parameters.Excel_cellData{i_k,this_Excel_variable_count} = func_date_to_string(mission.true_time.store.date(i_k));
     end
 
     para = Paragraph('- "Date [UTC]" represents simulation time as Date and Time in UTC.');

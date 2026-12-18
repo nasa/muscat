@@ -3,7 +3,10 @@
 tic
 
 %% Time Loop
+disp ('----------------------------------------')
 disp('Starting Main Time Loop')
+disp ('----------------------------------------')
+
 for k = 1:1:mission.true_time.num_time_steps
 
     %% Update Time, Date
@@ -74,7 +77,7 @@ for k = 1:1:mission.true_time.num_time_steps
         for i_SC = 1:1:mission.num_SC
 
             %% [ ] [ ] Update SC Attitude in ADL
-            func_main_true_SC_attitude(mission.true_SC{i_SC}.true_SC_adc, mission, i_SC);
+            func_main_true_SC_ADC(mission.true_SC{i_SC}.true_SC_adc, mission, i_SC);
 
             %% [ ] [ ] Update SC Sun Sensor in ADL
             for i_HW = 1:1:mission.true_SC{i_SC}.true_SC_body.num_hardware_exists.num_sun_sensor
@@ -88,7 +91,7 @@ for k = 1:1:mission.true_time.num_time_steps
 
             %% [ ] [ ] Update SC IMU in ADL
             for i_HW = 1:1:mission.true_SC{i_SC}.true_SC_body.num_hardware_exists.num_imu
-                func_main_true_SC_imu(mission.true_SC{i_SC}.true_SC_imu{i_HW}, mission, i_SC);
+                func_main_true_SC_IMU(mission.true_SC{i_SC}.true_SC_imu{i_HW}, mission, i_SC);
             end
 
             %% [ ] [ ] Update Software SC Attitude Estimation in ADL
@@ -106,7 +109,7 @@ for k = 1:1:mission.true_time.num_time_steps
 
             %% [ ] Update Reaction wheels
             for i_HW = 1:1:mission.true_SC{i_SC}.true_SC_body.num_hardware_exists.num_reaction_wheel
-                func_main_true_reaction_wheel(mission.true_SC{i_SC}.true_SC_reaction_wheel{i_HW}, mission, i_SC, i_HW);
+                func_main_true_SC_reaction_wheel(mission.true_SC{i_SC}.true_SC_reaction_wheel{i_HW}, mission, i_SC, i_HW);
             end
 
             %% [ ] Update Magnetorquers
@@ -174,17 +177,16 @@ for k = 1:1:mission.true_time.num_time_steps
         
         %% [ ] Update Chemical Thruster 
         for i_HW = 1:1:mission.true_SC{i_SC}.true_SC_body.num_hardware_exists.num_chemical_thruster
-            func_main_true_chemical_thruster(mission.true_SC{i_SC}.true_SC_chemical_thruster{i_HW}, mission, i_SC, i_HW);
+            func_main_true_SC_chemical_thruster(mission.true_SC{i_SC}.true_SC_chemical_thruster{i_HW}, mission, i_SC, i_HW);
         end
 
         %% [ ] Update EP Thruster         
         for i_HW = 1:1:mission.true_SC{i_SC}.true_SC_body.num_hardware_exists.num_ep_thruster
-            func_main_true_ep_thruster(mission.true_SC{i_SC}.true_SC_ep_thruster{i_HW}, mission, i_SC, i_HW);
+            func_main_true_SC_EP_thruster(mission.true_SC{i_SC}.true_SC_ep_thruster{i_HW}, mission, i_SC, i_HW);
         end
 
         %% [ ] Update SC Science Processor
         for i_HW = 1:1:mission.true_SC{i_SC}.true_SC_body.num_hardware_exists.num_science_processor
-            mission.true_SC{i_SC}.true_SC_science_processor{i_HW}.flag_executive = 1;
             func_main_true_SC_science_processor(mission.true_SC{i_SC}.true_SC_science_processor{i_HW}, mission, i_SC,i_HW);
         end
 

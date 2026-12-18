@@ -41,7 +41,7 @@ if ~all_thrusters_ready
 end
 
 % Calculate remaining Delta-V
-remaining_DeltaV = obj.data.desired_control_DeltaV - obj.data.total_DeltaV_executed;
+remaining_DeltaV = obj.desired_control_DeltaV - obj.total_DeltaV_executed;
 remaining_magnitude = norm(remaining_DeltaV);
 
 if remaining_magnitude > 0
@@ -104,6 +104,6 @@ if remaining_magnitude > 0
     end
 
     % Note: We no longer calculate applied DeltaV here - that's now done in the thruster itself
-    % which will directly update obj.data.total_DeltaV_executed
+    % which will directly update obj.total_DeltaV_executed
 end
 end

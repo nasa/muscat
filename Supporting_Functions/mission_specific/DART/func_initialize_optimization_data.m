@@ -12,7 +12,7 @@ function obj = func_initialize_optimization_data(obj, mission, i_SC)
 thruster_input_array = zeros(mission.true_SC{i_SC}.true_SC_body.num_hardware_exists.num_RCS_thruster, 3);
 
 % Get the center of mass
-center_of_mass = mission.true_SC{1, 1}.true_SC_body.location_COM;
+center_of_mass = mission.true_SC{i_SC}.true_SC_body.location_COM; % This SC's center of mass
 
 % Loop through each thruster
 for i = 1:mission.true_SC{i_SC}.true_SC_body.num_hardware_exists.num_RCS_thruster

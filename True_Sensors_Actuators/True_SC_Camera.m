@@ -14,11 +14,16 @@ classdef True_SC_Camera < handle
 
         instantaneous_data_compression % [float <= 1] : Camera data compression (Optional)
 
-        mode_true_SC_camera_selector % [string]
+        mode_true_SC_camera_selector % [string] : Camera mode
+        % - 'generic' : func_update_true_SC_camera_generic and the generic coverage (func_coverage_Generic)
+        % - 'mission specific' : func_update_true_SC_camera_<mode_selector_name>
         
         measurement_wait_time % [sec] How often can measurements be taken?
 
-        location % [m] : Location of sensor, in body frame B
+        mass % [kg] : Mass of this hardware, added to the SC by True_SC_Body (Optional, default = 0)
+
+        location % [m] : Location in body frame B, where its mass is added to the SC (Optional, default = the SC center of
+        % mass: then its mass is added to total_mass only, not to the COM or MI)
 
         orientation % [unit vector] : Normal vector from location
 
@@ -32,6 +37,8 @@ classdef True_SC_Camera < handle
 
         flag_show_stars % [Boolean] : 1 = Show stars upto mission.true_stars.maximum_magnitude. This takes a lot of time for wide FOV cameras. (Optional)
 
+        flag_save_camera_video % [Boolean] : 1 = Save the camera plot as a video (needs flag_show_camera_plot = 1 and mission.storage.plot_parameters.flag_save_video = 1). Default 0. (Optional)
+
         flag_show_coverage_plot % [Boolean] : 1 = Shows the camera coverage plot
 
         wait_time_visualize_SC_camera_coverage_during_sim % [sec] (Optional)
@@ -40,6 +47,9 @@ classdef True_SC_Camera < handle
 
 
         %% [ ] Properties: Variables Computed Internally
+
+        flag_location_at_COM % [Boolean] : 1 if init_data.location was not given (the hardware is taken to be at the SC
+        % center of mass and location is set to the body location_COM at construction) #
 
         name % [string] 'Camera i'
 
@@ -78,7 +88,9 @@ classdef True_SC_Camera < handle
 
         data % Other useful data
 
-        mode_selector_name % [string] Alternative name of mode
+        mode_selector_name % [string] : Suffix of the mission-specific functions, from init_data.mode_selector_name (Optional, default = mission.name with spaces replaced by '_')
+
+        flag_mission_specific_storage_variables_exists % [Boolean] : 1 if func_update_true_SC_camera_store_<mode_selector_name> exists ('mission specific' mode only) #
 
 
         %% [ ] Properties: Storage Variables
@@ -114,7 +126,8 @@ classdef True_SC_Camera < handle
 
             obj.measurement_time = 0; % [sec]
 
-            obj.location = init_data.location; % [m]
+            % Mass and location (optional; added to the SC by True_SC_Body)
+            obj = func_initialize_hardware_mass_location(obj, init_data, mission, i_SC);
             obj.orientation = init_data.orientation; % [unit vector]
             obj.orientation_up = init_data.orientation_up; % [unit vector]
 
@@ -127,6 +140,12 @@ classdef True_SC_Camera < handle
                 obj.flag_show_stars = init_data.flag_show_stars;
             else
                 obj.flag_show_stars = 0;
+            end
+
+            if isfield(init_data, 'flag_save_camera_video')
+                obj.flag_save_camera_video = init_data.flag_save_camera_video;
+            else
+                obj.flag_save_camera_video = 0;
             end
 
             obj.flag_target_visible = 0;
@@ -147,7 +166,7 @@ classdef True_SC_Camera < handle
             if isfield(init_data, 'mode_selector_name')
                 obj.mode_selector_name = init_data.mode_selector_name;
             else
-                obj.mode_selector_name = mission.name;
+                obj.mode_selector_name = strrep(mission.name, ' ', '_');
             end
             
 
@@ -192,6 +211,26 @@ classdef True_SC_Camera < handle
             obj.store.monostatic_num_point_observed = zeros(mission.storage.num_storage_steps, length(obj.monostatic_num_point_observed));
 
 
+            % Additional Mission-Specific Camera Variables
+            obj.flag_mission_specific_storage_variables_exists = false;
+            switch obj.mode_true_SC_camera_selector
+
+                case 'mission specific'
+                    [flag_constructor_exists, obj.flag_mission_specific_storage_variables_exists] = func_check_mission_specific_functions('true_SC_camera', obj.mode_selector_name, 'Camera');
+
+                    if flag_constructor_exists
+                        func_name = ['func_true_SC_camera_constructor_', obj.mode_selector_name];
+                        this_func_handle = str2func(func_name);
+                        obj = this_func_handle(obj, init_data, mission, i_SC, i_HW);
+                    end
+
+                case {'generic'}
+                    % Do nothing!
+
+                otherwise
+                    disp('Additional Camera constructor mode not defined!')
+            end
+
             % Update Storage
             obj = func_update_true_SC_camera_store(obj, mission);
 
@@ -203,7 +242,7 @@ classdef True_SC_Camera < handle
 
 
             % Store video
-            if (mission.storage.plot_parameters.flag_save_video == 1) && (obj.flag_show_camera_plot == 1)
+            if (mission.storage.plot_parameters.flag_save_video == 1) && (obj.flag_show_camera_plot == 1) && (obj.flag_save_camera_video == 1)
                 obj.data.video_filename = [mission.storage.output_folder, mission.name,'_SC',num2str(i_SC),'_Camera',num2str(i_HW),'.mp4'];
                 obj.data.myVideo = VideoWriter(obj.data.video_filename, 'MPEG-4');
                 obj.data.myVideo.FrameRate = 30;  % Default 30
@@ -238,6 +277,13 @@ classdef True_SC_Camera < handle
                     obj.store.instantaneous_data_generated_per_sample(mission.storage.k_storage,:) = obj.instantaneous_data_generated_per_sample; % [kbps]
                     obj.store.instantaneous_power_consumed(mission.storage.k_storage,:) = obj.instantaneous_power_consumed; % [W]
                 end
+
+                % Additional Mission-Specific Storage Variables
+                if obj.flag_mission_specific_storage_variables_exists
+                    func_name = ['func_update_true_SC_camera_store_', obj.mode_selector_name];
+                    this_func_handle = str2func(func_name);
+                    obj = this_func_handle(obj, mission);
+                end
             end
 
         end
@@ -264,12 +310,11 @@ classdef True_SC_Camera < handle
                             obj = this_func_handle(obj, mission, i_SC, i_HW);
 
 
-                        case 'Simple'
-                            obj = func_update_true_SC_camera_Simple(obj, mission, i_SC, i_HW);
+                        case 'generic'
+                            obj = func_update_true_SC_camera_generic(obj, mission, i_SC, i_HW);
 
                             % Coverage
                             obj = func_coverage_Generic(obj, mission, i_SC);
-                            obj.prev_time_visualize_SC_camera_coverage_during_sim = -inf;
 
                         otherwise
                             error('Camera mode not defined!')
@@ -310,7 +355,7 @@ classdef True_SC_Camera < handle
         % Simple Camera mode
 
 
-        function obj = func_update_true_SC_camera_Simple(obj, mission, i_SC, i_HW)
+        function obj = func_update_true_SC_camera_generic(obj, mission, i_SC, i_HW)
 
             obj.instantaneous_data_generated_per_sample = obj.instantaneous_data_compression * obj.instantaneous_data_generated_per_pixel * obj.resolution(1) * obj.resolution(2); % [kb]
 
@@ -324,12 +369,10 @@ classdef True_SC_Camera < handle
                 set(obj.plot_handle_camera_image, 'Resize','off');
                 hold on
 
-                % Plot Target Body
-                for i_target = 1:1:mission.num_target
-
-                    func_plot_target_shape(i_target, mission);
-
-                end
+                % Plot Target Body: only the SC's relative target. The camera is placed at position_relative_target
+                % and func_plot_target_shape draws every target at the origin, so drawing all targets would put
+                % them on top of each other.
+                func_plot_target_shape(mission.true_SC{i_SC}.true_SC_orbit_propagation.index_relative_target, mission);
 
                 axis vis3d off
                 axis equal
@@ -341,6 +384,8 @@ classdef True_SC_Camera < handle
                 camproj('perspective');
                 axis image
                 axis off;
+                % Axes fills the figure, so the field of view spans the full image (resolution)
+                set(gca, 'Units', 'normalized', 'Position', [0 0 1 1])
 
 
                 % Light comming from sun
@@ -360,14 +405,15 @@ classdef True_SC_Camera < handle
 
                 y_true_hat = (mission.true_SC{i_SC}.true_SC_adc.rotation_matrix * obj.orientation_up')';
 
-                camtarget(target_distance * x_true_hat)
+                % Look along the boresight from the SC (campos), not from the target
+                camtarget(mission.true_SC{i_SC}.true_SC_orbit_propagation.position_relative_target + target_distance * x_true_hat)
                 camup([y_true_hat(1), y_true_hat(2), y_true_hat(3)])
 
                 % Plot Stars
                 if obj.flag_show_stars == 1
 
                     dot_product_angle_array = acosd(mission.true_stars.all_stars_unit_vector * x_true_hat');
-                    flag_in_FOV = logical(dot_product_angle_array <= (obj.field_of_view*2));
+                    flag_in_FOV = logical(dot_product_angle_array <= (obj.field_of_view*0.75)); % Covers the image corners (half-diagonal of a square image = 0.707 x the full FOV)
 
                     flag_magnitude_limit = logical(mission.true_stars.magnitude_visible <= mission.true_stars.maximum_magnitude);
 
@@ -377,14 +423,15 @@ classdef True_SC_Camera < handle
                     hold on
 
                     for s = 1:1:length(idx_array)
-                        this_star = target_distance * mission.true_stars.all_stars_unit_vector(idx_array(s),:);
+                        % Stars are placed along their directions as seen from the SC, far beyond the target
+                    this_star = mission.true_SC{i_SC}.true_SC_orbit_propagation.position_relative_target + 10*target_distance * mission.true_stars.all_stars_unit_vector(idx_array(s),:);
                         plot3(this_star(1),this_star(2),this_star(3),'*w','MarkerSize',(1 + mission.true_stars.maximum_magnitude - mission.true_stars.magnitude_visible(idx_array(s))),'MarkerFaceColor','w','MarkerEdgeColor','w')
                     end
                 end                
 
                 drawnow limitrate
 
-                if (mission.storage.plot_parameters.flag_save_video == 1)
+                if (mission.storage.plot_parameters.flag_save_video == 1) && (obj.flag_save_camera_video == 1)
                     open(obj.data.myVideo);
                     writeVideo(obj.data.myVideo, getframe(obj.plot_handle_camera_image));
                 end
@@ -404,13 +451,19 @@ classdef True_SC_Camera < handle
 
         function obj = func_true_SC_camera_target_visible(obj, mission, i_SC)
 
-            Target_relative_pos_hat = func_normalize_vec(mission.true_target{mission.true_SC{i_SC}.true_SC_orbit_propagation.index_relative_target}.position - mission.true_SC{i_SC}.true_SC_orbit_propagation.position);
+            i_target = mission.true_SC{i_SC}.true_SC_orbit_propagation.index_relative_target;
+            Target_relative_pos = mission.true_target{i_target}.position - mission.true_SC{i_SC}.true_SC_orbit_propagation.position; % [km]
+            Target_relative_pos_hat = func_normalize_vec(Target_relative_pos);
 
             x_true_hat = (mission.true_SC{i_SC}.true_SC_adc.rotation_matrix * obj.orientation')';
 
-            Camera_angle = acosd(dot(Target_relative_pos_hat, x_true_hat)); % [deg]
+            Camera_angle = acosd(dot(Target_relative_pos_hat, x_true_hat)); % [deg] boresight to target center
 
-            if Camera_angle <= (obj.field_of_view)
+            % Visible if any part of the target is inside the image: half the field of view (field_of_view is the full
+            % angle) plus the target's angular radius
+            Target_angular_radius = asind(min(1, mission.true_target{i_target}.radius / norm(Target_relative_pos))); % [deg]
+
+            if Camera_angle <= (obj.field_of_view/2 + Target_angular_radius)
                 obj.flag_target_visible = 1;
             else
                 obj.flag_target_visible = 0;

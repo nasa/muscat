@@ -17,13 +17,18 @@ classdef True_SC_Science_Radar < handle
         % step to determine if using instantaneous_data_rate_generated or
         % instantaneous_data_generated_per_sample, which is slow
 
-        mode_true_SC_science_radar_selector % [string]
+        mode_true_SC_science_radar_selector % [string] : Science Radar mode
+        % - 'generic' : func_update_true_SC_science_radar_generic
+        % - 'mission specific' : func_update_true_SC_science_radar_<mode_selector_name>
         % - Generic
         % - mission specific
 
         measurement_wait_time % [sec]
 
-        location % [m] : Location of sensor, in body frame B
+        mass % [kg] : Mass of this hardware, added to the SC by True_SC_Body (Optional, default = 0)
+
+        location % [m] : Location in body frame B, where its mass is added to the SC (Optional, default = the SC center of
+        % mass: then its mass is added to total_mass only, not to the COM or MI)
 
         orientation % [unit vector] : Normal vector from location
 
@@ -37,6 +42,9 @@ classdef True_SC_Science_Radar < handle
 
         %% [ ] Properties: Variables Computed Internally
 
+        flag_location_at_COM % [Boolean] : 1 if init_data.location was not given (the hardware is taken to be at the SC
+        % center of mass and location is set to the body location_COM at construction) #
+
         name % [string] 'Radar i'
 
         health % [integer] Health of sensor/actuator
@@ -48,6 +56,8 @@ classdef True_SC_Science_Radar < handle
         measurement_vector % [Image]
 
         measurement_time % [sec] SC time when this measurement was taken
+
+        measurement_interval % [sec] : Time covered by this measurement: time_step if measurement_wait_time <= time_step, otherwise the time since the previous measurement, at most ceil(measurement_wait_time/time_step)*time_step. Data generated = instantaneous_data_rate_generated * measurement_interval #
 
         flag_executive % [Boolean] Executive has told this sensor/actuator to do its job
 
@@ -63,7 +73,9 @@ classdef True_SC_Science_Radar < handle
 
         data % Other useful data
 
-        mode_selector_name % [string] Alternative name of mode
+        mode_selector_name % [string] : Suffix of the mission-specific functions, from init_data.mode_selector_name (Optional, default = mission.name with spaces replaced by '_')
+
+        flag_mission_specific_storage_variables_exists % [Boolean] : 1 if func_update_true_SC_science_radar_store_<mode_selector_name> exists ('mission specific' mode only) #
 
         %% [ ] Properties: Storage Variables
 
@@ -96,7 +108,8 @@ classdef True_SC_Science_Radar < handle
 
             obj.flag_executive = 0;
 
-            obj.location = init_data.location; % [m]
+            % Mass and location (optional; added to the SC by True_SC_Body)
+            obj = func_initialize_hardware_mass_location(obj, init_data, mission, i_SC);
             obj.orientation = init_data.orientation; % [unit vector]
 
             obj.field_of_view = init_data.field_of_view; % [deg]
@@ -119,7 +132,7 @@ classdef True_SC_Science_Radar < handle
             if isfield(init_data, 'mode_selector_name')
                 obj.mode_selector_name = init_data.mode_selector_name;
             else
-                obj.mode_selector_name = mission.name;
+                obj.mode_selector_name = strrep(mission.name, ' ', '_');
             end
 
             % load the science points
@@ -146,6 +159,26 @@ classdef True_SC_Science_Radar < handle
             obj.store.flag_executive = zeros(mission.storage.num_storage_steps, length(obj.flag_executive));
             obj.store.instantaneous_data_rate_generated = zeros(mission.storage.num_storage_steps, length(obj.instantaneous_data_rate_generated)); % [kbps]
             obj.store.instantaneous_power_consumed = zeros(mission.storage.num_storage_steps, length(obj.instantaneous_power_consumed)); % [W]
+
+            % Additional Mission-Specific Science Radar Variables
+            obj.flag_mission_specific_storage_variables_exists = false;
+            switch obj.mode_true_SC_science_radar_selector
+
+                case 'mission specific'
+                    [flag_constructor_exists, obj.flag_mission_specific_storage_variables_exists] = func_check_mission_specific_functions('true_SC_science_radar', obj.mode_selector_name, 'Science Radar');
+
+                    if flag_constructor_exists
+                        func_name = ['func_true_SC_science_radar_constructor_', obj.mode_selector_name];
+                        this_func_handle = str2func(func_name);
+                        obj = this_func_handle(obj, init_data, mission, i_SC, i_HW);
+                    end
+
+                case {'generic'}
+                    % Do nothing!
+
+                otherwise
+                    disp('Additional Science Radar constructor mode not defined!')
+            end
 
             % Update Storage
             obj = func_update_true_SC_science_radar_store(obj, mission);
@@ -180,6 +213,13 @@ classdef True_SC_Science_Radar < handle
                     obj.store.instantaneous_power_consumed(mission.storage.k_storage,:) = obj.instantaneous_power_consumed; % [W]
                 end
 
+                % Additional Mission-Specific Storage Variables
+                if obj.flag_mission_specific_storage_variables_exists
+                    func_name = ['func_update_true_SC_science_radar_store_', obj.mode_selector_name];
+                    this_func_handle = str2func(func_name);
+                    obj = this_func_handle(obj, mission);
+                end
+
             end
 
         end
@@ -195,6 +235,12 @@ classdef True_SC_Science_Radar < handle
                 if (mission.true_time.time - obj.measurement_time) >= obj.measurement_wait_time
 
                     % Sufficient time has elasped for a new measurement
+                    if obj.measurement_wait_time <= mission.true_time.time_step
+                        obj.measurement_interval = mission.true_time.time_step; % [sec] A measurement every time step
+                    else
+                        measurement_period = ceil(obj.measurement_wait_time/mission.true_time.time_step)*mission.true_time.time_step; % [sec]
+                        obj.measurement_interval = min(mission.true_time.time - obj.measurement_time, measurement_period); % [sec]
+                    end
                     obj.measurement_time = mission.true_time.time; % [sec]
 
                     switch obj.mode_true_SC_science_radar_selector
@@ -204,7 +250,7 @@ classdef True_SC_Science_Radar < handle
                             this_func_handle = str2func(func_name);
                             obj = this_func_handle(obj, mission, i_SC, i_HW);
 
-                        case 'Generic'
+                        case 'generic'
                             % Update Generic Radar
                             obj = func_update_true_SC_science_radar_generic(obj, mission, i_SC, i_HW);
 
@@ -278,8 +324,15 @@ classdef True_SC_Science_Radar < handle
 
             end
 
-            % Update Data Generated
-            func_update_instantaneous_data_generated(mission.true_SC{i_SC}.true_SC_data_handling, obj, mission);
+            % Update Data Generated: rate * measurement_interval (the data handling class uses rate * time_step)
+            if obj.measurement_interval == mission.true_time.time_step
+                func_update_instantaneous_data_generated(mission.true_SC{i_SC}.true_SC_data_handling, obj, mission);
+            else
+                nominal_data_rate = obj.instantaneous_data_rate_generated; % [kbps]
+                obj.instantaneous_data_rate_generated = nominal_data_rate * obj.measurement_interval / mission.true_time.time_step; % [kbps]
+                func_update_instantaneous_data_generated(mission.true_SC{i_SC}.true_SC_data_handling, obj, mission);
+                obj.instantaneous_data_rate_generated = nominal_data_rate; % [kbps]
+            end
 
         end
 

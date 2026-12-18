@@ -5,10 +5,10 @@ function obj = func_reset_after_completion(obj, mission, i_SC)
 % IMPORTANT: Clear all maneuver flags and reset values to zero
 obj.data.desired_DeltaV_achieved = true;
 obj.data.desired_DeltaV_needs_to_be_executed = false;
-obj.data.desired_control_DeltaV = [0 0 0]';
+obj.desired_control_DeltaV = [0 0 0]';
 obj.data.desired_DeltaV_computed = false;
 obj.data.last_time_control = mission.true_time.time;
-obj.data.total_DeltaV_executed = [0 0 0]';
+obj.total_DeltaV_executed = [0 0 0]';
 
 % Reset maneuver tracking
 obj.data.maneuver_start_time = 0;

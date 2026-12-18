@@ -26,7 +26,7 @@ mission.num_target = 1;        % Number of Target bodies
 mission.frame = 'Relative';    % Frame type: 'Absolute', 'Relative', or 'Combined'
 mission.flag_stop_sim = 0;     % Boolean flag to stop simulation if needed
 
-mission.this_phase = '~Texas heavy rain';
+mission.this_phase = '~Hurricane Helene';
 % 1: 'Hurricane Helene' 0 UTC, 24 September 2024 to 0 UTC, 1 October 2024 (Hurricane Helene)
 % 2: 'Texas heavy rain' 0 UTC, 3 July 2025 to 12 UTC, 5 July, 2025 (Texas heavy rain)
 
@@ -245,7 +245,7 @@ for i_SC = 1:1:mission.num_SC
         5 8 7];
     init_data.shape_model{1}.Face_reflectance_factor = 0.6*ones(size(init_data.shape_model{1}.Faces,1),1);
     init_data.shape_model{1}.type = 'cuboid';
-    init_data.shape_model{1}.mass = 2142; % [kg] Dry mass
+    init_data.shape_model{1}.mass = 2142/4; % [kg] Dry mass of the bus (2142 kg) split equally over the 4 bus parts
     init_data.shape_model{1}.name = 'NISAR';
 
     % Computations required to have a regular octagon
@@ -289,7 +289,7 @@ for i_SC = 1:1:mission.num_SC
 
     init_data.shape_model{4}.Face_reflectance_factor = 0.6*ones(size(init_data.shape_model{1}.Faces,1),1);
     init_data.shape_model{4}.type = 'cuboid';
-    init_data.shape_model{4}.mass = 2142; % [kg] Dry mass
+    init_data.shape_model{4}.mass = 2142/4; % [kg] Dry mass of the bus (2142 kg) split equally over the 4 bus parts
     init_data.shape_model{4}.name = 'NISAR';
 
     % Bus (middle) body shape model
@@ -318,7 +318,7 @@ for i_SC = 1:1:mission.num_SC
         5 8 7];
     init_data.shape_model{5}.Face_reflectance_factor = 0.6*ones(size(init_data.shape_model{1}.Faces,1),1);
     init_data.shape_model{5}.type = 'cuboid';
-    init_data.shape_model{5}.mass = 2142; % [kg] Dry mass
+    init_data.shape_model{5}.mass = 2142/4; % [kg] Dry mass of the bus (2142 kg) split equally over the 4 bus parts
     init_data.shape_model{5}.name = 'NISAR';
 
     % Bus (top) body shape model
@@ -347,7 +347,7 @@ for i_SC = 1:1:mission.num_SC
         5 8 7];
     init_data.shape_model{6}.Face_reflectance_factor = 0.6*ones(size(init_data.shape_model{1}.Faces,1),1);
     init_data.shape_model{6}.type = 'cuboid';
-    init_data.shape_model{6}.mass = 2142; % [kg] Dry mass
+    init_data.shape_model{6}.mass = 2142/4; % [kg] Dry mass of the bus (2142 kg) split equally over the 4 bus parts
     init_data.shape_model{6}.name = 'NISAR';
 
 
@@ -445,13 +445,8 @@ for i_SC = 1:1:mission.num_SC
     init_data.shape_model{3}.mass = 80;
     init_data.shape_model{3}.name = 'Reflector';
 
-    % Additional mass components
-    init_data.mass.supplement{1}.mass = 40; % [kg]
-    init_data.mass.supplement{1}.location = [ (5.5/2) + (9/2), 0, 0 ]; % [m]
-    init_data.mass.supplement{1}.MI_over_m = zeros(3,3); % [m^2]
-    init_data.mass.supplement{2}.mass = 80; % [kg]
-    init_data.mass.supplement{2}.location = [ (5.5/2) + 9, 0, 0 ]; % [m]
-    init_data.mass.supplement{2}.MI_over_m = zeros(3,3); % [m^2]
+    % Boom and reflector masses are in shape_model{2} and {3} (no supplement: it would count them twice)
+    init_data.mass = [];
 
 
     init_data.mode_COM_selector = 'update';  % Compute Center of Mass dynamically
@@ -513,7 +508,8 @@ for i_SC = 1:1:mission.num_SC
         switch mission.this_phase
 
             case 'Hurricane Helene'
-                RAAN = deg2rad(91+90); % [rad]
+                RAAN = deg2rad(91); % [rad] deg2rad(91+90)
+                w = deg2rad(180); % [rad]
 
             case 'Texas heavy rain'
                 RAAN = deg2rad(12+90); % [rad]
@@ -577,7 +573,7 @@ for i_SC = 1:1:mission.num_SC
     %% Initialize First Spacecraft's Data
 
     init_data = [];
-    init_data.mode_true_SC_data_handling_selector = 'Generic';
+    init_data.mode_true_SC_data_handling_selector = 'generic';
     mission.true_SC{i_SC}.true_SC_data_handling = True_SC_Data_Handling(init_data, mission);
 
     %% Initialize First Spacecraft's Radio Antenna
@@ -752,7 +748,7 @@ for i_SC = 1:1:mission.num_SC
         init_data = [];
         init_data.instantaneous_power_consumed = 0.1; % [W]
         init_data.instantaneous_data_rate_generated = (1e-3)*16; % [kbps] i.e. 2 Bytes per sec
-        init_data.mode_true_SC_onboard_clock_selector = 'Simple';
+        init_data.mode_true_SC_onboard_clock_selector = 'generic';
         init_data.measurement_wait_time = 0; % [sec]
 
         mission.true_SC{i_SC}.true_SC_onboard_clock{i_HW} = True_SC_Onboard_Clock(init_data, mission, i_SC, i_HW);
@@ -765,7 +761,7 @@ for i_SC = 1:1:mission.num_SC
 
         init_data = [];
         init_data.instantaneous_power_consumed = 10; % [W] https://dragonflyaerospace.com/products/caiman/
-        init_data.mode_true_SC_camera_selector = 'Simple';
+        init_data.mode_true_SC_camera_selector = 'generic';
         init_data.measurement_wait_time = 60; % [sec] -> This was 10x60 but in the v1 is 60 only and that is how switch mode is implemented
 
         init_data.location = [0.3 0.1 0.05]; % [m]
@@ -894,7 +890,7 @@ for i_SC = 1:1:mission.num_SC
                 init_data.name = 'L-band SAR';
                 init_data.instantaneous_power_consumed = 3000; % [W] realistic L-band power consumption
                 init_data.instantaneous_data_rate_generated = 4e5; % [kbps] 35 Tb in 1 day
-                init_data.mode_true_SC_remote_sensing_selector = 'Generic';
+                init_data.mode_true_SC_remote_sensing_selector = 'generic';
                 init_data.measurement_wait_time = 0; % [sec]
 
                 % Taken from reflector
@@ -912,8 +908,8 @@ for i_SC = 1:1:mission.num_SC
                 % S-band SAR on front of spacecraft (X=about 2.75 m, forward)
                 init_data.name = 'S-band SAR';
                 init_data.instantaneous_power_consumed = 13000; % [W] higher power S-band transmitter
-                init_data.instantaneous_data_rate_generated = 6.43e6; % [kbps] ~1 Gbps approx.
-                init_data.mode_true_SC_remote_sensing_selector = 'Generic';
+                init_data.instantaneous_data_rate_generated = 6.43e6; % [kbps] ~6.4 Gbps
+                init_data.mode_true_SC_remote_sensing_selector = 'generic';
                 init_data.measurement_wait_time = 0; % [sec]
 
                 % Taken from reflector
@@ -948,9 +944,9 @@ for i_SC = 1:1:mission.num_SC
             init_data.RX_spacecraft_Radio_HW = ceil(i_HW/2);  % Using GS antenna 1
 
             if ~isempty(strfind(mission.true_GS_radio_antenna{init_data.RX_spacecraft_Radio_HW}.name, 'India'))
-                init_data.given_data_rate = 2.9e9;         % [kbps] Downlink data rate at India is 2.9Gbps
+                init_data.given_data_rate = 2.9e6;         % [kbps] Downlink data rate at India is 2.9 Gbps
             elseif ~isempty(strfind(mission.true_GS_radio_antenna{init_data.RX_spacecraft_Radio_HW}.name, 'NEN'))
-                init_data.given_data_rate = 4e9;         % [kbps] Downlink data rate at NEN is 4Gbps
+                init_data.given_data_rate = 4e6;         % [kbps] Downlink data rate at NEN is 4 Gbps
             else
                 error('Data rate not defined!')
             end
@@ -1040,7 +1036,7 @@ for i_SC = 1:1:mission.num_SC
     %% Spacecraft Software: Power Management Configuration
 
     init_data = [];
-    init_data.mode_software_SC_power_selector = 'Generic';
+    init_data.mode_software_SC_power_selector = 'generic';
     init_data.instantaneous_data_generated_per_sample = (1e-3)*8*2;  % [kb] 2 Bytes per sample
 
     mission.true_SC{i_SC}.software_SC_power = Software_SC_Power(init_data, mission, i_SC);
@@ -1048,7 +1044,7 @@ for i_SC = 1:1:mission.num_SC
     %% Spacecraft Software: Data Handling Configuration
 
     init_data = [];
-    init_data.mode_software_SC_data_handling_selector = 'Generic';
+    init_data.mode_software_SC_data_handling_selector = 'generic';
     init_data.instantaneous_data_generated_per_sample = (1e-3)*8*2;  % [kb] 2 Bytes per sample
 
     mission.true_SC{i_SC}.software_SC_data_handling = Software_SC_Data_Handling(init_data, mission, i_SC);
@@ -1080,6 +1076,9 @@ clearvars -except mission i_SC
 func_visualize_SC_NISAR_2SC(mission.storage, mission, false);
 
 save([mission.storage.output_folder, 'all_data.mat'], '-v7.3')
+
+disp('Press Enter to continue:')
+pause
 
 %% Execute Main File
 run main_v3.m

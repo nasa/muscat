@@ -15,10 +15,9 @@ classdef Software_SC_Estimate_Attitude < handle
                                     % step to determine if using instantaneous_data_rate_generated or
                                     % instantaneous_data_generated_per_sample, which is slow
 
-        mode_software_SC_estimate_attitude_selector % [string] Different attitude estimation modes
+        mode_software_SC_estimate_attitude_selector % [string] : Different attitude estimation modes
         % - 'Truth' : Use True_SC_ADC values
-        % - 'Truth with Noise' : Use True_SC_ADC values + Noise
-        % - 'KF' : Use Kalman Filter
+        % - 'mission specific' : func_update_sw_SC_estimate_attitude_<mode_selector_name> (e.g. the Kalman filter of MuSCAT_iBeam_GNC, mode_selector_name = 'KF_354GNC')
 
         %% [ ] Properties: Variables Computed Internally
 
@@ -46,7 +45,11 @@ classdef Software_SC_Estimate_Attitude < handle
 
         data % Other useful data
 
-        attitude_filter % AttitudeFilter object class
+        mode_selector_name % [string] : Suffix of the mission-specific functions, from init_data.mode_selector_name (Optional, default = mission.name with spaces replaced by '_')
+
+        flag_mission_specific_storage_variables_exists % [Boolean] : 1 if func_update_sw_SC_estimate_attitude_store_<mode_selector_name> exists ('mission specific' mode only) #
+
+        attitude_filter % Attitude filter object, set by the mission-specific constructor (e.g. AttitudeKalmanFilter)
 
 
         %% [ ] Properties: Storage Variables
@@ -74,43 +77,46 @@ classdef Software_SC_Estimate_Attitude < handle
                 obj.data = [];
             end
 
-            obj = func_update_software_SC_estimate_attitude_Truth(obj, mission, i_SC);
+            if isfield(init_data, 'mode_selector_name')
+                obj.mode_selector_name = init_data.mode_selector_name;
+            else
+                obj.mode_selector_name = strrep(mission.name, ' ', '_');
+            end
 
-            
+            obj = func_update_sw_SC_estimate_attitude_Truth(obj, mission, i_SC);
 
             % Initialize the Estimator
+            obj.flag_mission_specific_storage_variables_exists = false;
+            switch obj.mode_software_SC_estimate_attitude_selector
 
-            if strcmp(init_data.mode_software_SC_estimate_attitude_selector,'KF')
-                obj.attitude = init_data.initial_est_q_BF_IF;
-                obj.gyro_bias = init_data.initial_est_gyro_bias_BF;
-                obj.attitude_uncertainty = init_data.initial_sigma_theta_BF*ones(1,3);
-                obj.gyro_bias_uncertainty = init_data.initial_sigma_gyro_bias_BF*ones(1,3);
+                case 'mission specific'
+                    % Additional Mission-Specific Estimate Attitude Variables (e.g. the filter and its initial state)
+                    obj.gyro_bias = zeros(1,3); % [rad/sec] (the mission-specific constructor may change it)
+                    obj.gyro_bias_uncertainty = zeros(1,3);
 
-                obj.attitude_filter = AttitudeKalmanFilter(...
-                    mission.true_time.time_step_attitude,...
-                    init_data.gyro_sigma,...
-                    init_data.bias_sigma,...
-                    init_data.startracker_sigma_SF,...
-                    init_data.initial_est_q_BF_IF,...
-                    init_data.initial_est_omega_BF,...
-                    init_data.initial_est_gyro_bias_BF,...
-                    init_data.initial_sigma_theta_BF,...
-                    init_data.initial_sigma_gyro_bias_BF,...
-                    init_data.startracker_C_BF_SF);
-            else
+                    [flag_constructor_exists, obj.flag_mission_specific_storage_variables_exists] = func_check_mission_specific_functions('sw_SC_estimate_attitude', obj.mode_selector_name, 'Estimate Attitude');
 
-                obj.attitude = zeros(1,4);
-                obj.attitude_uncertainty = zeros(1,3);
+                    if flag_constructor_exists
+                        func_name = ['func_sw_SC_estimate_attitude_constructor_', obj.mode_selector_name];
+                        this_func_handle = str2func(func_name);
+                        obj = this_func_handle(obj, init_data, mission, i_SC);
+                    end
 
-                obj.angular_velocity = zeros(1,3);
-                obj.angular_velocity_uncertainty = zeros(1,3); 
+                case 'Truth'
+                    obj.attitude = zeros(1,4);
+                    obj.attitude_uncertainty = zeros(1,3);
 
-                obj.gyro_bias = zeros(1,3);
-                obj.gyro_bias_uncertainty = zeros(1,3);
+                    obj.angular_velocity = zeros(1,3);
+                    obj.angular_velocity_uncertainty = zeros(1,3);
 
-                obj.dot_angular_velocity = zeros(1,3);
-                obj.dot_angular_velocity_uncertainty = zeros(1,3);
+                    obj.gyro_bias = zeros(1,3);
+                    obj.gyro_bias_uncertainty = zeros(1,3);
 
+                    obj.dot_angular_velocity = zeros(1,3);
+                    obj.dot_angular_velocity_uncertainty = zeros(1,3);
+
+                otherwise
+                    disp('Additional Estimate Attitude constructor mode not defined!')
             end
 
             % Initialize momentum
@@ -160,6 +166,13 @@ classdef Software_SC_Estimate_Attitude < handle
 
                 obj.store.gyro_bias(mission.storage.k_storage_attitude,:) = obj.gyro_bias; % [rad/sec^2]
                 obj.store.gyro_bias_uncertainty(mission.storage.k_storage_attitude,:) = obj.gyro_bias_uncertainty;
+
+                % Additional Mission-Specific Storage Variables
+                if obj.flag_mission_specific_storage_variables_exists
+                    func_name = ['func_update_sw_SC_estimate_attitude_store_', obj.mode_selector_name];
+                    this_func_handle = str2func(func_name);
+                    obj = this_func_handle(obj, mission);
+                end
             end
 
         end
@@ -174,7 +187,7 @@ classdef Software_SC_Estimate_Attitude < handle
                 switch obj.mode_software_SC_estimate_attitude_selector
 
                     case 'Truth'
-                        obj = func_update_software_SC_estimate_attitude_Truth(obj, mission, i_SC);
+                        obj = func_update_sw_SC_estimate_attitude_Truth(obj, mission, i_SC);
                         
                         % % Enable star tracker/IMU execution
                         % for i_HW = 1:1:mission.true_SC{i_SC}.true_SC_body.num_hardware_exists.num_star_tracker
@@ -184,17 +197,10 @@ classdef Software_SC_Estimate_Attitude < handle
                         %     mission.true_SC{i_SC}.true_SC_imu{i_HW}.flag_executive = 1;
                         % end
 
-                    case 'KF'
-                        % obj = func_update_software_SC_estimate_attitude_KF(obj, mission, i_SC);
-                        obj = func_update_software_SC_estimate_attitude_KF_354GNC(obj, mission, i_SC);
-
-                        % Enable star tracker/IMU execution
-                        for i_HW = 1:1:mission.true_SC{i_SC}.true_SC_body.num_hardware_exists.num_star_tracker
-                            mission.true_SC{i_SC}.true_SC_star_tracker{i_HW}.flag_executive = 1;
-                        end
-                        for i_HW = 1:1:mission.true_SC{i_SC}.true_SC_body.num_hardware_exists.num_imu
-                            mission.true_SC{i_SC}.true_SC_imu{i_HW}.flag_executive = 1;
-                        end
+                    case 'mission specific'
+                        func_name = ['func_update_sw_SC_estimate_attitude_', obj.mode_selector_name];
+                        this_func_handle = str2func(func_name);
+                        obj = this_func_handle(obj, mission, i_SC);
 
                     otherwise
                         error('Attitude Estimation mode not defined!')
@@ -232,7 +238,16 @@ classdef Software_SC_Estimate_Attitude < handle
                 rwa_mom_BF = rwa_mom_BF + mission.true_SC{i_SC}.true_SC_reaction_wheel{ii}.total_momentum(:).';
             end
 
-            obj.angular_momentum_BF = (rwa_mom_BF + (mission.true_SC{i_SC}.true_SC_body.total_MI*obj.angular_velocity(:))' );
+            % Use the flight-software inertia estimate when the executive provides one, so inertia
+            % knowledge error propagates into the momentum estimate; otherwise fall back to truth.
+            exec_data = mission.true_SC{i_SC}.software_SC_executive.data;
+            if isfield(exec_data, 'inertia_BF') && ~isempty(exec_data.inertia_BF)
+                J_est = exec_data.inertia_BF;
+            else
+                J_est = mission.true_SC{i_SC}.true_SC_body.total_MI;
+            end
+
+            obj.angular_momentum_BF = (rwa_mom_BF + (J_est*obj.angular_velocity(:))' );
         end
 
     end

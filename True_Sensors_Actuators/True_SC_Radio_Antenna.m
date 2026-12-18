@@ -12,7 +12,10 @@ classdef True_SC_Radio_Antenna < handle
         % - 'Dipole'
         % - 'High Gain'
 
-        location % [m] : Location of sensor, in body frame B
+        mass % [kg] : Mass of this hardware, added to the SC by True_SC_Body (Optional, default = 0)
+
+        location % [m] : Location in body frame B, where its mass is added to the SC (Optional, default = the SC center of
+        % mass: then its mass is added to total_mass only, not to the COM or MI)
 
         orientation % [unit vector] : Normal vector from location
 
@@ -42,6 +45,9 @@ classdef True_SC_Radio_Antenna < handle
 
 
         %% [ ] Properties: Variables Computed Internally
+
+        flag_location_at_COM % [Boolean] : 1 if init_data.location was not given (the hardware is taken to be at the SC
+        % center of mass and location is set to the body location_COM at construction) #
 
         name % [string] 'Radio Antenna i'
 
@@ -95,7 +101,8 @@ classdef True_SC_Radio_Antenna < handle
             obj.RX_power_consumed = init_data.RX_power_consumed; % [Watts]
             obj.instantaneous_power_consumed = obj.TX_power_consumed; % [Watts] Will be modified dynamically but a value is needed to register
 
-            obj.location = init_data.location; % [m]
+            % Mass and location (optional; added to the SC by True_SC_Body)
+            obj = func_initialize_hardware_mass_location(obj, init_data, mission, i_SC);
             obj.orientation = init_data.orientation; % [unit vector]
 
            
@@ -130,11 +137,11 @@ classdef True_SC_Radio_Antenna < handle
 
             % Update Storage
             obj = func_update_true_SC_radio_antenna_store(obj, mission);
-            % 
-            % % Update SC Power Class
+
+            % Update SC Power Class
             func_initialize_list_HW_energy_consumed(mission.true_SC{i_SC}.true_SC_power, obj, mission);
-            % 
-            % % Update SC Data Handling Class (Generated and Removed)
+
+            % Update SC Data Handling Class (Generated and Removed)
             func_initialize_list_HW_data_generated(mission.true_SC{i_SC}.true_SC_data_handling, obj, mission);
             func_initialize_list_HW_data_removed(mission.true_SC{i_SC}.true_SC_data_handling, obj, mission);
 
@@ -201,8 +208,6 @@ classdef True_SC_Radio_Antenna < handle
                
                 % Update SC Power Class
                 func_update_instantaneous_power_consumed(mission.true_SC{i_SC}.true_SC_power,obj, mission);
-                
-                func_initialize_list_HW_energy_consumed(mission.true_SC{i_SC}.true_SC_power, obj, mission);
 
                 % Update SC Data Handling Class (Generated and Removed)
                 func_update_instantaneous_data_generated(mission.true_SC{i_SC}.true_SC_data_handling, obj, mission);

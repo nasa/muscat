@@ -10,12 +10,18 @@ classdef True_SC_Magnetorquer < handle
 
         %% [ ] Properties: Initialized Variables
 
-        location                     %[m] : Location of the magnetorquer in the body frame
+        mode_true_SC_magnetorquer_selector % [string] : Magnetorquer mode
+        % - 'generic' : func_update_true_SC_magnetorquer_generic
+        % - 'mission specific' : func_update_true_SC_magnetorquer_<mode_selector_name>, then the store
+        % (Optional, default = 'generic')
+
+        location % [m] : Location in body frame B, where its mass is added to the SC (Optional, default = the SC center of
+        % mass: then its mass is added to total_mass only, not to the COM or MI)
         orientation                  %[Unit vector] : Axis of the magnetic dipole moment in the body frame
         maximum_dipole_moment         %[A m^2] : Maximum magnetic dipole moment the torquer can produce
         moment_noise                  %[A m^2] : Random noise added to commanded dipole moment
 
-        mass                          %[kg] : Mass of the magnetorquer
+        mass % [kg] : Mass of this hardware, added to the SC by True_SC_Body (Optional, default = 0)
 
         power_consumed_dipole_moment_array % [power_array ; dipole_moment_array]
 
@@ -31,6 +37,9 @@ classdef True_SC_Magnetorquer < handle
         dipole_tilt_longitude         %[deg] : East longitude of the dipole axis in the Earth body-fixed frame
 
         %% [ ] Properties: Variables Computed Internally
+
+        flag_location_at_COM % [Boolean] : 1 if init_data.location was not given (the hardware is taken to be at the SC
+        % center of mass and location is set to the body location_COM at construction) #
 
         name                          % Name of the magnetorquer
         health                        % Health status (0: Not working, 1: Working)
@@ -56,6 +65,12 @@ classdef True_SC_Magnetorquer < handle
 
         instantaneous_data_volume        % [kb]
 
+        data % [struct] : Other useful mission-specific data, from init_data.data (Optional, default = [])
+
+        mode_selector_name % [string] : Suffix of the mission-specific functions, from init_data.mode_selector_name (Optional, default = mission.name with spaces replaced by '_')
+
+        flag_mission_specific_storage_variables_exists % [Boolean] : 1 if func_update_true_SC_magnetorquer_store_<mode_selector_name> exists ('mission specific' mode only) #
+
         %% [ ] Properties: Storage Variables
 
         store                        %[Struct] : Store of the magnetorquer
@@ -68,22 +83,36 @@ classdef True_SC_Magnetorquer < handle
 
         function obj = True_SC_Magnetorquer(init_data, mission, i_SC, i_MTQ)
 
+            if isfield(init_data, 'mode_true_SC_magnetorquer_selector')
+                obj.mode_true_SC_magnetorquer_selector = init_data.mode_true_SC_magnetorquer_selector; % [string]
+            else
+                obj.mode_true_SC_magnetorquer_selector = 'generic';
+            end
+
+            if isfield(init_data, 'data')
+                obj.data = init_data.data;
+            else
+                obj.data = [];
+            end
+
+            if isfield(init_data, 'mode_selector_name')
+                obj.mode_selector_name = init_data.mode_selector_name;
+            else
+                obj.mode_selector_name = strrep(mission.name, ' ', '_');
+            end
+
             obj.name = ['Magnetorquer ', num2str(i_MTQ)];
 
             obj.health = true;
             obj.temperature = 20;
 
-            obj.location = init_data.location;
+            % Mass and location (optional; added to the SC by True_SC_Body)
+            obj = func_initialize_hardware_mass_location(obj, init_data, mission, i_SC);
             obj.orientation = init_data.orientation / norm(init_data.orientation);
 
             obj.maximum_dipole_moment = init_data.maximum_dipole_moment;
             obj.moment_noise = init_data.moment_noise;
 
-            if isfield(init_data, 'mass')
-                obj.mass = init_data.mass;
-            else
-                obj.mass = 0;
-            end
 
             obj.power_consumed_dipole_moment_array = init_data.power_consumed_dipole_moment_array;
 
@@ -138,6 +167,26 @@ classdef True_SC_Magnetorquer < handle
             obj.store.magnetic_field_body = zeros(mission.storage.num_storage_steps_attitude, 3);
             obj.store.saturated = zeros(mission.storage.num_storage_steps_attitude, 1);
 
+            % Additional Mission-Specific Magnetorquer Variables
+            obj.flag_mission_specific_storage_variables_exists = false;
+            switch obj.mode_true_SC_magnetorquer_selector
+
+                case 'mission specific'
+                    [flag_constructor_exists, obj.flag_mission_specific_storage_variables_exists] = func_check_mission_specific_functions('true_SC_magnetorquer', obj.mode_selector_name, 'Magnetorquer');
+
+                    if flag_constructor_exists
+                        func_name = ['func_true_SC_magnetorquer_constructor_', obj.mode_selector_name];
+                        this_func_handle = str2func(func_name);
+                        obj = this_func_handle(obj, init_data, mission, i_SC, i_MTQ);
+                    end
+
+                case {'generic'}
+                    % Do nothing!
+
+                otherwise
+                    disp('Additional Magnetorquer constructor mode not defined!')
+            end
+
             % Update storage
             func_update_true_SC_magnetorquer_store(obj, mission);
 
@@ -157,6 +206,13 @@ classdef True_SC_Magnetorquer < handle
             obj.store.actual_torque(mission.storage.k_storage_attitude, :) = obj.actual_torque;
             obj.store.magnetic_field_body(mission.storage.k_storage_attitude, :) = obj.magnetic_field_body;
             obj.store.saturated(mission.storage.k_storage_attitude, :) = obj.saturated;
+
+            % Additional Mission-Specific Storage Variables
+            if obj.flag_mission_specific_storage_variables_exists
+                func_name = ['func_update_true_SC_magnetorquer_store_', obj.mode_selector_name];
+                this_func_handle = str2func(func_name);
+                obj = this_func_handle(obj, mission);
+            end
         end
 
         %% [ ] Methods: Magnetic Field
@@ -191,9 +247,32 @@ classdef True_SC_Magnetorquer < handle
         end
 
         %% [ ] Methods: Main
-        % Update Magnetorquer
+        % Run the generic update (func_update_true_SC_magnetorquer_generic), or the mission-specific update
+        % (func_update_true_SC_magnetorquer_<mode_selector_name>) followed by the store. Called every attitude loop time step
+        function obj = func_main_true_SC_magnetorquer(obj, mission, i_SC, i_HW)
 
-        function func_main_true_SC_magnetorquer(obj, mission, i_SC, ~)
+            switch obj.mode_true_SC_magnetorquer_selector
+
+                case 'generic'
+                    obj = func_update_true_SC_magnetorquer_generic(obj, mission, i_SC);
+
+                case 'mission specific'
+                    func_name = ['func_update_true_SC_magnetorquer_', obj.mode_selector_name];
+                    this_func_handle = str2func(func_name);
+                    obj = this_func_handle(obj, mission, i_SC, i_HW);
+
+                    % Update Storage
+                    obj = func_update_true_SC_magnetorquer_store(obj, mission);
+
+                otherwise
+                    error('Magnetorquer mode not defined!')
+            end
+
+        end
+
+        %% [ ] Methods: Generic Update
+        % Update Magnetorquer
+        function obj = func_update_true_SC_magnetorquer_generic(obj, mission, i_SC)
             % Main function that runs the magnetorquer simulation
             if ~obj.health
                 obj.commanded_dipole_moment = 0;

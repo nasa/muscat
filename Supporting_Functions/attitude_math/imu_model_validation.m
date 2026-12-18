@@ -353,7 +353,7 @@ mission.true_SC{i_SC}.true_SC_power = True_SC_Power(init_data, mission);
 
 %% Initialize First Spacecraft's Data
 init_data = [];
-init_data.mode_true_SC_data_handling_selector = 'Generic';
+init_data.mode_true_SC_data_handling_selector = 'generic';
 mission.true_SC{i_SC}.true_SC_data_handling = True_SC_Data_Handling(init_data, mission);
 end
 
@@ -381,7 +381,7 @@ for k = 1:1:mission.true_time.num_time_steps
 
         % Update SC IMU in ADL
         for i_HW = 1:nImu
-            func_main_true_SC_imu(mission.true_SC{i_SC}.true_SC_imu{i_HW}, mission, i_SC);
+            func_main_true_SC_IMU(mission.true_SC{i_SC}.true_SC_imu{i_HW}, mission, i_SC);
 
             % Re-init IMU flag executive
             mission.true_SC{i_SC}.true_SC_imu{i_HW}.flag_executive = 1;

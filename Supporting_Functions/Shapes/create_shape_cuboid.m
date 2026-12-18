@@ -37,7 +37,6 @@ function shape = create_shape_cuboid(L, W, H, pos, rot)
 
     % Moment of inertia
     % Solid cube of side s and mass m
-    m = H * W * L;  % Here m is essentially the volume, not the actual mass
     I_over_m = diag([
         1/12 * (H^2 + L^2);
         1/12 * (H^2 + W^2);
@@ -50,6 +49,5 @@ function shape = create_shape_cuboid(L, W, H, pos, rot)
     shape.r_CM = pos;
     shape.rot = rot;
     shape.I_over_m = rot * I_over_m * rot';
-    shape.volume = H * W * L;
 
 end

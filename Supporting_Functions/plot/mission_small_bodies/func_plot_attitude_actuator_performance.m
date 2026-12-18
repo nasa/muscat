@@ -4,7 +4,7 @@ function func_plot_attitude_actuator_performance(mission, i_SC)
 % This function generates a comprehensive plot of all attitude actuator performance 
 % metrics for a specified spacecraft, including:
 %   1. Torques (desired control, disturbance components, and total)
-%   2. Micro thruster performance (if present)
+%   2. RCS thruster performance (if present)
 %   3. Chemical thruster disturbance torques (if present)
 %   4. Reaction wheel performance (if present)
 %
@@ -366,7 +366,7 @@ if isfield(mission.true_SC{i_SC}, 'true_SC_adc') && isfield(mission.true_SC{i_SC
     hold off;
 
     if has_thrusters
-        %% Micro Thruster Torque
+        %% RCS Thruster Torque
         axIdx = axIdx + 1;
         ax(axIdx) = subplot(nb_row, nb_col, (thruster_row-1)*nb_col + 1);
         hold on;
@@ -412,7 +412,7 @@ if isfield(mission.true_SC{i_SC}, 'true_SC_adc') && isfield(mission.true_SC{i_SC
         grid on;
         xlabel('Time [sec]');
         ylabel('Torque [Nm]');
-        title('Micro Thruster Torque');
+        title('RCS Thruster Torque');
         legend('Location', 'southeast');
         set(gca, 'FontSize', mission.storage.plot_parameters.standard_font_size, 'FontName', mission.storage.plot_parameters.standard_font_type);
         hold off;
@@ -463,7 +463,7 @@ if isfield(mission.true_SC{i_SC}, 'true_SC_adc') && isfield(mission.true_SC{i_SC
         grid on;
         xlabel('Time [sec]');
         ylabel('Thrust [N]');
-        title('Micro Thrusters Output thrust');
+        title('RCS Thrusters Output Thrust');
         legend('Location', 'southeast');
         set(gca, 'FontSize', mission.storage.plot_parameters.standard_font_size, 'FontName', mission.storage.plot_parameters.standard_font_type);
         hold off;
@@ -514,7 +514,7 @@ if isfield(mission.true_SC{i_SC}, 'true_SC_adc') && isfield(mission.true_SC{i_SC
         grid on;
         xlabel('Time [sec]');
         ylabel('Thruster ID');
-        title('Micro Thruster Firing Status (Boolean)');
+        title('RCS Thruster Firing Status (Boolean)');
         % Legend removed as thruster IDs are shown on y-axis
         set(gca, 'FontSize', mission.storage.plot_parameters.standard_font_size, 'FontName', mission.storage.plot_parameters.standard_font_type);
         hold off;

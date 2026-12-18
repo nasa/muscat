@@ -17,7 +17,11 @@ classdef True_SC_IMU < handle
                                     % step to determine if using instantaneous_data_rate_generated or
                                     % instantaneous_data_generated_per_sample, which is slow
 
-        mode_true_SC_imu_selector % [string]
+        mode_true_SC_imu_selector % [string] : IMU mode
+        % - 'Truth' : true angular velocity
+        % - 'generic' : true angular velocity with noise (func_true_SC_imu_generic)
+        % - 'Rate bias' : with a rate bias (func_true_SC_imu_Bias)
+        % - 'mission specific' : func_update_true_SC_IMU_<mode_selector_name>
         % - Truth
         % - Simple
 
@@ -25,12 +29,15 @@ classdef True_SC_IMU < handle
 
         measurement_wait_time % [sec]
 
-        location % [m] : Location of sensor, in body frame B
+        mass % [kg] : Mass of this hardware, added to the SC by True_SC_Body (Optional, default = 0)
+
+        location % [m] : Location in body frame B, where its mass is added to the SC (Optional, default = the SC center of
+        % mass: then its mass is added to total_mass only, not to the COM or MI)
 
         orientation % [unit vector] : Normal vector from location
 
         % Parameters use for 'Rate bias' model
-        rand_stream = RandStream('twister') % Random number stream for RNG control (Marsenne Twister)
+        rand_stream % [RandStream] : Random number stream of this unit (Mersenne Twister), created in the constructor so every unit has its own #
         rng_seed % Random number generator seed
 
         initial_bias % [rad/s] Initial rate bias
@@ -42,6 +49,9 @@ classdef True_SC_IMU < handle
         rrw_psd = (0.05*pi/180/3600)^2/(24*3600) % [(rad/s)^2/s = (rad/s^2)^2/Hz] Rate (bias) Random Walk PSD height
 
         %% [ ] Properties: Variables Computed Internally
+
+        flag_location_at_COM % [Boolean] : 1 if init_data.location was not given (the hardware is taken to be at the SC
+        % center of mass and location is set to the body location_COM at construction) #
 
         name % [string] 'Sun Sensor i'
 
@@ -67,6 +77,10 @@ classdef True_SC_IMU < handle
         rrw_sigma % [rad/s] standard deviation of rate (bias) random walk
 
         ang_freq_bias_pole % [rad] Discrete angular frequency of the pole of the bias random walk (continuous pole * sim_dt)
+
+        mode_selector_name % [string] : Suffix of the mission-specific functions, from init_data.mode_selector_name (Optional, default = mission.name with spaces replaced by '_')
+
+        flag_mission_specific_storage_variables_exists % [Boolean] : 1 if func_update_true_SC_IMU_store_<mode_selector_name> exists ('mission specific' mode only) #
 
         %% [ ] Properties: Storage Variables
 
@@ -94,6 +108,12 @@ classdef True_SC_IMU < handle
             obj.instantaneous_data_generated_per_sample = init_data.instantaneous_data_generated_per_sample; % [kb]
 
             obj.mode_true_SC_imu_selector = init_data.mode_true_SC_imu_selector; % [string]
+
+            if isfield(init_data, 'mode_selector_name')
+                obj.mode_selector_name = init_data.mode_selector_name;
+            else
+                obj.mode_selector_name = strrep(mission.name, ' ', '_');
+            end
             obj.measurement_wait_time = init_data.measurement_wait_time; % [sec]
             obj.measurement_noise = init_data.measurement_noise; % [rad/sec]
 
@@ -103,7 +123,8 @@ classdef True_SC_IMU < handle
 
             obj.measurement_time = -inf; % [sec]
 
-            obj.location = init_data.location; % [m]
+            % Mass and location (optional; added to the SC by True_SC_Body)
+            obj = func_initialize_hardware_mass_location(obj, init_data, mission, i_SC);
             obj.orientation = init_data.orientation; % [unit vector]
 
             if isfield(init_data, 'data')
@@ -112,6 +133,8 @@ classdef True_SC_IMU < handle
                 obj.data = [];
             end
 
+            % Random number stream of this unit (a property default would be shared by all units of the class)
+            obj.rand_stream = RandStream('twister'); % Default seed 0
             % Set the RNG seed, if provided
             if isfield(init_data,'rng_seed') && ~isempty(init_data.rng_seed)
                 obj.rng_seed = init_data.rng_seed;
@@ -153,6 +176,26 @@ classdef True_SC_IMU < handle
             obj.store.measurement_vector = zeros(mission.storage.num_storage_steps, length(obj.measurement_vector));
             obj.store.rate_bias = zeros(mission.storage.num_storage_steps, length(obj.rate_bias));
 
+            % Additional Mission-Specific IMU Variables
+            obj.flag_mission_specific_storage_variables_exists = false;
+            switch obj.mode_true_SC_imu_selector
+
+                case 'mission specific'
+                    [flag_constructor_exists, obj.flag_mission_specific_storage_variables_exists] = func_check_mission_specific_functions('true_SC_IMU', obj.mode_selector_name, 'IMU');
+
+                    if flag_constructor_exists
+                        func_name = ['func_true_SC_IMU_constructor_', obj.mode_selector_name];
+                        this_func_handle = str2func(func_name);
+                        obj = this_func_handle(obj, init_data, mission, i_SC, i_HW);
+                    end
+
+                case {'generic', 'Truth', 'Rate bias'}
+                    % Do nothing!
+
+                otherwise
+                    disp('Additional IMU constructor mode not defined!')
+            end
+
             % Update Storage
             obj = func_update_true_SC_imu_store(obj, mission);
 
@@ -172,6 +215,13 @@ classdef True_SC_IMU < handle
             if mission.storage.flag_store_this_time_step_attitude == 1
                 obj.store.measurement_vector(mission.storage.k_storage_attitude,:) = obj.measurement_vector; % [rad/sec]
                 obj.store.rate_bias(mission.storage.k_storage_attitude,:) = obj.rate_bias; % [rad/sec]
+
+                % Additional Mission-Specific Storage Variables
+                if obj.flag_mission_specific_storage_variables_exists
+                    func_name = ['func_update_true_SC_IMU_store_', obj.mode_selector_name];
+                    this_func_handle = str2func(func_name);
+                    obj = this_func_handle(obj, mission);
+                end
             end
 
         end
@@ -179,7 +229,7 @@ classdef True_SC_IMU < handle
         %% [ ] Methods: Main
         % Update Camera
 
-        function obj = func_main_true_SC_imu(obj, mission, i_SC)
+        function obj = func_main_true_SC_IMU(obj, mission, i_SC)
 
             if (obj.flag_executive == 1) && (obj.health == 1)
                 % Take measurement
@@ -194,8 +244,13 @@ classdef True_SC_IMU < handle
                         case 'Truth'
                             obj = func_true_SC_imu_Truth(obj, mission, i_SC);
 
-                        case 'Simple'
-                            obj = func_true_SC_imu_Simple(obj, mission, i_SC);
+                        case 'generic'
+                            obj = func_true_SC_imu_generic(obj, mission, i_SC);
+
+                        case 'mission specific'
+                            func_name = ['func_update_true_SC_IMU_', obj.mode_selector_name];
+                            this_func_handle = str2func(func_name);
+                            obj = this_func_handle(obj, mission, i_SC);
 
                         case 'Rate bias'
                             % TBD: include rate bias model
@@ -241,7 +296,7 @@ classdef True_SC_IMU < handle
         % IMU mode
         % Adds Gaussian white noise to the true rate
 
-        function obj = func_true_SC_imu_Simple(obj, mission, i_SC)
+        function obj = func_true_SC_imu_generic(obj, mission, i_SC)
             obj.measurement_vector = mission.true_SC{i_SC}.true_SC_adc.angular_velocity + obj.measurement_noise*randn(1,3) ;
         end   
 

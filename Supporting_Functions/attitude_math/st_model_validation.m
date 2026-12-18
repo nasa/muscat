@@ -342,7 +342,7 @@ mission.true_SC{i_SC}.true_SC_power = True_SC_Power(init_data, mission);
 
 %% Data Handling
 init_data = [];
-init_data.mode_true_SC_data_handling_selector = 'Generic';
+init_data.mode_true_SC_data_handling_selector = 'generic';
 mission.true_SC{i_SC}.true_SC_data_handling = True_SC_Data_Handling(init_data, mission);
 end
 

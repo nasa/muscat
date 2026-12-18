@@ -2,17 +2,9 @@
 
 function func_plot_data_handling_visualization(mission, i_SC)
 
-% Get the actual number of timesteps that have been completed
-if isfield(mission.true_time, 'k') && mission.true_time.k > 0
-    % If simulation is running or stopped early, use the current timestep
-    actual_steps = mission.true_time.k;
-else
-    % If simulation completed or k isn't available, use storage
-    actual_steps = mission.storage.k_storage;
-end
-
-% Ensure we don't exceed the available data
-kd = min(actual_steps, mission.storage.k_storage);
+% Number of stored samples so far (also correct if the simulation stopped early).
+% Note: mission.true_time.k counts main-loop steps, not stored samples, so it is not used here.
+kd = mission.storage.k_storage;
 
 % Check if we have any data to plot
 if kd <= 0

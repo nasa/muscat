@@ -7,13 +7,19 @@ classdef True_SC_Reaction_Wheel < handle
 
         %% [ ] Properties: Initialized Variables
 
-        location                     %[m] : Location of the reaction wheel in the body frame
+        mode_true_SC_reaction_wheel_selector % [string] : Reaction Wheel mode
+        % - 'generic' : func_update_true_SC_reaction_wheel_generic
+        % - 'mission specific' : func_update_true_SC_reaction_wheel_<mode_selector_name>, then the store
+        % (Optional, default = 'generic')
+
+        location % [m] : Location in body frame B, where its mass is added to the SC (Optional, default = the SC center of
+        % mass: then its mass is added to total_mass only, not to the COM or MI)
         orientation                  %[Unit vector] : Axis of rotation in the body frame
         max_torque                   %[Nm] : Maximum torque the wheel can apply
         max_angular_velocity         %[rad/s] : Maximum angular velocity
         
         radius                       %[m] radius of 1 RW
-        mass                         %[kg] : Mass of the reaction wheel
+        mass % [kg] : Mass of this wheel, added to the SC by True_SC_Body (Optional, default = 0; required with radius if moment_of_inertia is not given)
         power_consumed_angular_velocity_array % [power_array ; velocity_array]
         angular_velocity_noise       %[rad/s] : Random noise added to commanded torque
                 
@@ -25,6 +31,9 @@ classdef True_SC_Reaction_Wheel < handle
                                     % instantaneous_data_generated_per_sample, which is slow
         
         %% [ ] Properties: Variables Computed Internally
+
+        flag_location_at_COM % [Boolean] : 1 if init_data.location was not given (the hardware is taken to be at the SC
+        % center of mass and location is set to the body location_COM at construction) #
 
         name                         % Name of the reaction wheel
         health                       % Health status (0: Not working, 1: Working)
@@ -52,6 +61,12 @@ classdef True_SC_Reaction_Wheel < handle
 
         instantaneous_data_volume        % [kb]
 
+        data % [struct] : Other useful mission-specific data, from init_data.data (Optional, default = [])
+
+        mode_selector_name % [string] : Suffix of the mission-specific functions, from init_data.mode_selector_name (Optional, default = mission.name with spaces replaced by '_')
+
+        flag_mission_specific_storage_variables_exists % [Boolean] : 1 if func_update_true_SC_reaction_wheel_store_<mode_selector_name> exists ('mission specific' mode only) #
+
         %% [ ] Properties: Storage Variables
 
         store                        %[Struct] : Store of the reaction wheel
@@ -64,10 +79,29 @@ classdef True_SC_Reaction_Wheel < handle
 
         function obj = True_SC_Reaction_Wheel(init_data, mission, i_SC, i_RW)
 
+            if isfield(init_data, 'mode_true_SC_reaction_wheel_selector')
+                obj.mode_true_SC_reaction_wheel_selector = init_data.mode_true_SC_reaction_wheel_selector; % [string]
+            else
+                obj.mode_true_SC_reaction_wheel_selector = 'generic';
+            end
+
+            if isfield(init_data, 'data')
+                obj.data = init_data.data;
+            else
+                obj.data = [];
+            end
+
+            if isfield(init_data, 'mode_selector_name')
+                obj.mode_selector_name = init_data.mode_selector_name;
+            else
+                obj.mode_selector_name = strrep(mission.name, ' ', '_');
+            end
+
             obj.name = ['Reaction Wheel ', num2str(i_RW)];
 
             obj.health = true;
-            obj.location = init_data.location;
+            % Mass and location (optional; added to the SC by True_SC_Body)
+            obj = func_initialize_hardware_mass_location(obj, init_data, mission, i_SC);
             obj.orientation = init_data.orientation;
             obj.max_angular_velocity = init_data.max_angular_velocity;            
 
@@ -79,8 +113,10 @@ classdef True_SC_Reaction_Wheel < handle
             else
                 % Calculate moment of inertia
                 % For a disk rotating around its center axis : 1/2*m*r^2
+                if ~isfield(init_data, 'mass') || ~isfield(init_data, 'radius')
+                    error([obj.name, ': give moment_of_inertia, or mass and radius!'])
+                end
                 obj.radius = init_data.radius;
-                obj.mass = init_data.mass;
                 obj.moment_of_inertia = 0.5 * obj.mass * obj.radius^2;
             end
             
@@ -146,6 +182,26 @@ classdef True_SC_Reaction_Wheel < handle
 
             obj.store.max_angular_velocity = obj.max_angular_velocity;
 
+            % Additional Mission-Specific Reaction Wheel Variables
+            obj.flag_mission_specific_storage_variables_exists = false;
+            switch obj.mode_true_SC_reaction_wheel_selector
+
+                case 'mission specific'
+                    [flag_constructor_exists, obj.flag_mission_specific_storage_variables_exists] = func_check_mission_specific_functions('true_SC_reaction_wheel', obj.mode_selector_name, 'Reaction Wheel');
+
+                    if flag_constructor_exists
+                        func_name = ['func_true_SC_reaction_wheel_constructor_', obj.mode_selector_name];
+                        this_func_handle = str2func(func_name);
+                        obj = this_func_handle(obj, init_data, mission, i_SC, i_RW);
+                    end
+
+                case {'generic'}
+                    % Do nothing!
+
+                otherwise
+                    disp('Additional Reaction Wheel constructor mode not defined!')
+            end
+
             % Update storage
             func_update_reaction_wheel_store(obj, mission);
 
@@ -165,12 +221,42 @@ classdef True_SC_Reaction_Wheel < handle
             obj.store.actual_torque(mission.storage.k_storage_attitude, :) = obj.actual_torque;
             obj.store.commanded_angular_acceleration(mission.storage.k_storage_attitude, :) = obj.commanded_angular_acceleration;
             obj.store.saturated(mission.storage.k_storage_attitude, :) = obj.saturated;
+
+            % Additional Mission-Specific Storage Variables
+            if obj.flag_mission_specific_storage_variables_exists
+                func_name = ['func_update_true_SC_reaction_wheel_store_', obj.mode_selector_name];
+                this_func_handle = str2func(func_name);
+                obj = this_func_handle(obj, mission);
+            end
         end
 
         %% [ ] Methods: Main
-        % Update Reaction Wheel
+        % Run the generic update (func_update_true_SC_reaction_wheel_generic), or the mission-specific update
+        % (func_update_true_SC_reaction_wheel_<mode_selector_name>) followed by the store. Called every attitude loop time step
+        function obj = func_main_true_SC_reaction_wheel(obj, mission, i_SC, i_HW)
 
-        function func_main_true_reaction_wheel(obj, mission, i_SC, ~)
+            switch obj.mode_true_SC_reaction_wheel_selector
+
+                case 'generic'
+                    obj = func_update_true_SC_reaction_wheel_generic(obj, mission, i_SC);
+
+                case 'mission specific'
+                    func_name = ['func_update_true_SC_reaction_wheel_', obj.mode_selector_name];
+                    this_func_handle = str2func(func_name);
+                    obj = this_func_handle(obj, mission, i_SC, i_HW);
+
+                    % Update Storage
+                    obj = func_update_reaction_wheel_store(obj, mission);
+
+                otherwise
+                    error('Reaction Wheel mode not defined!')
+            end
+
+        end
+
+        %% [ ] Methods: Generic Update
+        % Update Reaction Wheel
+        function obj = func_update_true_SC_reaction_wheel_generic(obj, mission, i_SC)
             % Main function that runs the reaction wheel simulation
             if ~obj.health
                 obj.commanded_angular_acceleration = 0;

@@ -12,8 +12,8 @@ acc = acc + (1/mission.true_SC{i_SC}.true_SC_body.total_mass) * (1e-3) * mission
 
 % SC Position (In Relative Frame)
 r_I = X(1:3);
-Rot = mission.true_target{index_relative_target}.rotation_matrix;
-r_R = Rot * r_I;
+Rot = mission.true_target{index_relative_target}.rotation_matrix; % From Target's Body frame to J2000
+r_R = Rot' * r_I; % SC position in Target's Body frame
 
 % Add forces from Target bodies
 if flag_stm
@@ -21,7 +21,7 @@ if flag_stm
 
     D = zeros(6,6);
     D(1:3,4:6) = eye(3);
-    D(4:6,1:3) = Rot' * dadr * Rot;
+    D(4:6,1:3) = Rot * dadr * Rot';
     
     Phi = reshape(X(7:42), [6,6]);
     dPhidt = D * Phi;
@@ -29,7 +29,7 @@ else
     [a_R, ~, ~] = mission.true_target{index_relative_target}.gravity_field.Acceleration(r_R, mission.true_target{index_relative_target}.gravity_degree_harmonics);
 end
 
-a_I = Rot' * a_R;
+a_I = Rot * a_R; % Acceleration back in J2000
 acc = acc + a_I;
 
 
@@ -90,7 +90,7 @@ end
 Xdot=[X(4:6); acc];
 
 if flag_stm
-    x_dot = [x_dot; reshape(dPhidt, [36,1])];
+    Xdot = [Xdot; reshape(dPhidt, [36,1])];
 end
 
 end

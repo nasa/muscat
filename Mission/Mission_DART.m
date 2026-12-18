@@ -234,7 +234,7 @@ mission.true_SC{i_SC}.true_SC_power = True_SC_Power(init_data, mission);
 %% Initialize First Spacecraft's Data
 
 init_data = [];
-init_data.mode_true_SC_data_handling_selector = 'Generic';
+init_data.mode_true_SC_data_handling_selector = 'generic';
 mission.true_SC{i_SC}.true_SC_data_handling = True_SC_Data_Handling(init_data, mission);
 
 
@@ -342,7 +342,7 @@ for i_HW = 1:1:mission.true_SC{i_SC}.true_SC_body.num_hardware_exists.num_solar_
     init_data.shape_model.type = 'cuboid';
 
 
-    init_data.mass = 0.24; % [kg] ~ 2 kg/m^2
+    init_data.mass = 0.24; % [kg] 2 kg/m^2 for the 0.12 m^2 deployed panels (i_HW = 1, 2); 8 kg/m^2 for the 0.03 m^2 body-mounted panel (i_HW = 3)
 
     init_data.type = 'passive_deployed';
     % 'body_mounted' : Stuck to SC side (only solar cell side is used for SRP)
@@ -401,7 +401,7 @@ for i_HW = 1:1:mission.true_SC{i_SC}.true_SC_body.num_hardware_exists.num_onboar
     init_data = [];
     init_data.instantaneous_power_consumed = 0.1; % [W]
     init_data.instantaneous_data_rate_generated = (1e-3)*16; % [kbps] i.e. 2 Bytes per sec
-    init_data.mode_true_SC_onboard_clock_selector = 'Simple';
+    init_data.mode_true_SC_onboard_clock_selector = 'generic';
     init_data.measurement_wait_time = 0; % [sec]
 
     mission.true_SC{i_SC}.true_SC_onboard_clock{i_HW} = True_SC_Onboard_Clock(init_data, mission, i_SC, i_HW);
@@ -414,7 +414,7 @@ for i_HW = 1:1:mission.true_SC{i_SC}.true_SC_body.num_hardware_exists.num_camera
 
     init_data = [];
     init_data.instantaneous_power_consumed = 10; % [W] https://dragonflyaerospace.com/products/caiman/
-    init_data.mode_true_SC_camera_selector = 'Simple';
+    init_data.mode_true_SC_camera_selector = 'generic';
     init_data.measurement_wait_time = 60; % [sec] -> This was 10x60 but in the v1 is 60 only and that is how switch mode is implemented
 
     init_data.location = [0.3 0.1 0.05]; % [m] 
@@ -525,7 +525,7 @@ for i_HW = 1:1:mission.true_SC{i_SC}.true_SC_body.num_hardware_exists.num_imu
 
     init_data.instantaneous_power_consumed = 0.6; % [W] https://www.micro-a.net/imu-tmpl.html
     init_data.instantaneous_data_generated_per_sample = (3 + 1)*16e-3; % [kb] : 3 angular velocity + 1 time vector, each of 16-bit depth
-    init_data.mode_true_SC_imu_selector = 'Simple';
+    init_data.mode_true_SC_imu_selector = 'generic';
     init_data.measurement_wait_time = 0.1; % [sec]
     init_data.measurement_noise = 9.7e-5; % [rad/sec]
 
@@ -544,7 +544,7 @@ for i_HW = 1:1:mission.true_SC{i_SC}.true_SC_body.num_hardware_exists.num_RCS_th
 
     init_data.instantaneous_power_consumption = 10; % Watts
     init_data.instantaneous_data_generated_per_sample = (3)*16e-3; % [kb] : thrust + health + temperature, each of 16-bit depth
-    init_data.mode_true_SC_RCS_thruster_selector = 'Simple'; % Mode (Truth/Simple)
+    init_data.mode_true_SC_RCS_thruster_selector = 'generic'; % Mode (Truth/Simple)
     init_data.thruster_noise = 100*(1e-6); % Noise level [N](unit depends on implementation)
 
     init_data.RCS_thruster_ISP = 700; % [sec]
@@ -744,7 +744,7 @@ for i_HW = 1:1:mission.true_SC{i_SC}.true_SC_body.num_hardware_exists.num_commun
     end
 
     init_data.flag_compute_data_rate = 0;      % Use given data rate instead of computing        
-    init_data.mode_true_SC_communication_link_selector = 'Generic';
+    init_data.mode_true_SC_communication_link_selector = 'generic';
 
     % Create communication link object
     mission.true_SC{i_SC}.true_SC_communication_link{i_HW} = True_SC_Communication_Link(init_data, mission, i_SC, i_HW);
@@ -784,6 +784,10 @@ mission.true_SC{i_SC}.software_SC_estimate_attitude = Software_SC_Estimate_Attit
 
 init_data = [];
 init_data.mode_software_SC_estimate_orbit_selector = 'Truth'; % 'TruthWithErrorGrowth';  % Use true orbit values with error growth when target not visible
+% 'TruthWithErrorGrowth' also needs these (set them for your case, there are no defaults):
+% init_data.data.position_uncertainty_visible = ...; % [km]
+% init_data.data.velocity_uncertainty_visible = ...; % [km/sec]
+% init_data.data.unmodeled_acceleration = ...; % [km/sec^2]
 
 mission.true_SC{i_SC}.software_SC_estimate_orbit = Software_SC_Estimate_Orbit(init_data, mission, i_SC);
 
@@ -821,7 +825,7 @@ mission.true_SC{i_SC}.software_SC_communication = Software_SC_Communication(init
 %% Spacecraft Software: Power Management Configuration
 
 init_data = [];
-init_data.mode_software_SC_power_selector = 'Generic';
+init_data.mode_software_SC_power_selector = 'generic';
 init_data.instantaneous_data_generated_per_sample = (1e-3)*8*2;  % [kb] 2 Bytes per sample
 
 mission.true_SC{i_SC}.software_SC_power = Software_SC_Power(init_data, mission, i_SC);
@@ -829,7 +833,7 @@ mission.true_SC{i_SC}.software_SC_power = Software_SC_Power(init_data, mission, 
 %% Spacecraft Software: Data Handling Configuration
 
 init_data = [];
-init_data.mode_software_SC_data_handling_selector = 'Generic';
+init_data.mode_software_SC_data_handling_selector = 'generic';
 init_data.instantaneous_data_generated_per_sample = (1e-3)*8*2;  % [kb] 2 Bytes per sample
 
 mission.true_SC{i_SC}.software_SC_data_handling = Software_SC_Data_Handling(init_data, mission, i_SC);

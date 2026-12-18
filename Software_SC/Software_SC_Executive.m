@@ -10,7 +10,9 @@ classdef Software_SC_Executive < handle
 
         sc_modes % [Cells of strings] All Spacecraft Modes
 
-        mode_software_SC_executive_selector % [string] Select which Executive to run
+        mode_software_SC_executive_selector % [string] : Select which Executive to run
+        % - 'generic' : Do nothing (the SC stays in its first mode)
+        % - 'mission specific' : func_update_sw_SC_executive_<mode_selector_name>
 
         instantaneous_data_generated_per_sample % [kb] : Data generated per sample, in kilo bits (kb)
 
@@ -35,9 +37,9 @@ classdef Software_SC_Executive < handle
 
         data % [struct] Other useful data
 
-        mode_selector_name % [string] Alternative name of mode
+        mode_selector_name % [string] : Suffix of the mission-specific functions, from init_data.mode_selector_name (Optional, default = mission.name with spaces replaced by '_')
 
-        flag_mission_specific_storage_variables_exists % [Boolean] Do additional mission-specific storage variables exisit? 
+        flag_mission_specific_storage_variables_exists % [Boolean] : 1 if func_update_sw_SC_executive_store_<mode_selector_name> exists ('mission specific' mode only) #
 
         %% [ ] Properties: Storage Variables
 
@@ -73,7 +75,7 @@ classdef Software_SC_Executive < handle
             if isfield(init_data, 'mode_selector_name')
                 obj.mode_selector_name = init_data.mode_selector_name;
             else
-                obj.mode_selector_name = mission.name;
+                obj.mode_selector_name = strrep(mission.name, ' ', '_');
             end
 
             if isfield(init_data, 'compute_wait_time')
@@ -97,34 +99,23 @@ classdef Software_SC_Executive < handle
             obj.store.sc_modes = obj.sc_modes; % [sec]
 
             % Additional Mission-Specific Executive Variables
+            obj.flag_mission_specific_storage_variables_exists = false;
             switch obj.mode_software_SC_executive_selector
 
                 case 'mission specific'
-                    func_name = ['func_software_SC_executive_constructor_', obj.mode_selector_name];     
+                    [flag_constructor_exists, obj.flag_mission_specific_storage_variables_exists] = func_check_mission_specific_functions('sw_SC_executive', obj.mode_selector_name, 'Executive');
 
-                    if exist(func_name, 'file') == 2 || exist(func_name, 'builtin') == 5
-                            disp('Additional Mission-Specific Executive constructor function exists!');
-                            this_func_handle = str2func(func_name);
-                            obj = this_func_handle(obj, mission, i_SC);
+                    if flag_constructor_exists
+                        func_name = ['func_sw_SC_executive_constructor_', obj.mode_selector_name];
+                        this_func_handle = str2func(func_name);
+                        obj = this_func_handle(obj, init_data, mission, i_SC);
+                    end
 
-                        else
-                            disp('Additional Mission-Specific Executive constructor function does NOT exist.');
-                            % Do nothing! 
-                    end                                                                  
+                case 'generic'
+                    % Do nothing!
 
                 otherwise
                     disp('Additional Executive constructor mode not defined!')
-            end
-
-            % Additional Mission-Specific Storage Variables
-            func_name = ['func_update_software_SC_executive_store_', obj.mode_selector_name];
-
-            if exist(func_name, 'file') == 2 || exist(func_name, 'builtin') == 5
-                disp('Additional Mission-Specific Executive storage function exists!');
-                obj.flag_mission_specific_storage_variables_exists = true;                
-            else
-                disp('Additional Mission-Specific Executive storage function does NOT exist.');
-                obj.flag_mission_specific_storage_variables_exists = false;
             end
 
             % Update Storage
@@ -146,7 +137,7 @@ classdef Software_SC_Executive < handle
                 
                 % Additional Mission-Specific Storage Variables
                 if obj.flag_mission_specific_storage_variables_exists
-                    func_name = ['func_update_software_SC_executive_store_', obj.mode_selector_name];
+                    func_name = ['func_update_sw_SC_executive_store_', obj.mode_selector_name];
                     this_func_handle = str2func(func_name);
                     obj = this_func_handle(obj, mission);
                 end
@@ -167,10 +158,13 @@ classdef Software_SC_Executive < handle
             switch obj.mode_software_SC_executive_selector
 
                 case 'mission specific'
-                    func_name = ['func_software_SC_executive_', obj.mode_selector_name];                     
+                    func_name = ['func_update_sw_SC_executive_', obj.mode_selector_name];
                     this_func_handle = str2func(func_name);
-                    obj = this_func_handle(obj, mission, i_SC);                                   
-                                                                    
+                    obj = this_func_handle(obj, mission, i_SC);
+
+                case 'generic'
+                    % Do nothing!
+
                 otherwise
                     error('Executive mode not defined!')
             end

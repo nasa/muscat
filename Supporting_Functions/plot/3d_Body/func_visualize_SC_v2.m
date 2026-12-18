@@ -13,7 +13,7 @@ clf
 set(plot_handle, 'Name','Mission Dashboard')
 set(plot_handle,'Color',[1 1 1]);
 set(plot_handle,'units','normalized','outerposition',[0 0 1 1])
-set(plot_handle,'PaperPositionMode','auto');
+set(plot_handle,'PaperPositionMode','auto','Resize','off');
 
 % Add simulation time and attitude information to title if in real-time mode
 elapsed_time = seconds(mission.true_time.time);

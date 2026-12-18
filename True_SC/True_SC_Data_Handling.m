@@ -8,7 +8,9 @@ classdef True_SC_Data_Handling < handle
 
         %% [ ] Properties: Initialized Variables
 
-        mode_true_SC_data_handling_selector % [string] Select which Mode to run
+        mode_true_SC_data_handling_selector % [string] : Select which Mode to run
+        % - 'generic' : Add the data generated and removed to the onboard memories (func_update_true_SC_data_handling_generic)
+        % - 'mission specific' : func_update_true_SC_data_handling_<mode_selector_name>
 
         %% [ ] Properties: Variables Computed Internally
 
@@ -31,7 +33,9 @@ classdef True_SC_Data_Handling < handle
 
         data % Other useful data
 
-        mode_selector_name % [string] Alternative name of mode
+        mode_selector_name % [string] : Suffix of the mission-specific functions, from init_data.mode_selector_name (Optional, default = mission.name with spaces replaced by '_')
+
+        flag_mission_specific_storage_variables_exists % [Boolean] : 1 if func_update_true_SC_data_handling_store_<mode_selector_name> exists ('mission specific' mode only) #
 
         %% [ ] Properties: Storage Variables
 
@@ -72,7 +76,7 @@ classdef True_SC_Data_Handling < handle
             if isfield(init_data, 'mode_selector_name')
                 obj.mode_selector_name = init_data.mode_selector_name;
             else
-                obj.mode_selector_name = mission.name;
+                obj.mode_selector_name = strrep(mission.name, ' ', '_');
             end
 
             % Initialize Variables to store
@@ -82,6 +86,26 @@ classdef True_SC_Data_Handling < handle
             obj.store.instantaneous_data_generated = zeros(mission.storage.num_storage_steps, length(obj.instantaneous_data_generated));
             obj.store.instantaneous_data_removed = zeros(mission.storage.num_storage_steps, length(obj.instantaneous_data_removed));
 
+            % Additional Mission-Specific Data Handling Variables
+            obj.flag_mission_specific_storage_variables_exists = false;
+            switch obj.mode_true_SC_data_handling_selector
+
+                case 'mission specific'
+                    [flag_constructor_exists, obj.flag_mission_specific_storage_variables_exists] = func_check_mission_specific_functions('true_SC_data_handling', obj.mode_selector_name, 'Data Handling');
+
+                    if flag_constructor_exists
+                        func_name = ['func_true_SC_data_handling_constructor_', obj.mode_selector_name];
+                        this_func_handle = str2func(func_name);
+                        obj = this_func_handle(obj, init_data, mission);
+                    end
+
+                case 'generic'
+                    % Do nothing!
+
+                otherwise
+                    disp('Additional Data Handling constructor mode not defined!')
+            end
+
         end
 
         %% [ ] Methods: Initialize list_HW_data_generated
@@ -90,15 +114,15 @@ classdef True_SC_Data_Handling < handle
         function obj = func_initialize_list_HW_data_generated(obj, equipment, mission)
 
             this_name = equipment.name;
-            flag_name_exisits = 0;
+            flag_name_exists = 0;
 
             for i = 1:1:length(obj.list_HW_data_generated)
                 if strcmp( obj.list_HW_data_generated{i}, this_name )
-                    flag_name_exisits = 1;
+                    flag_name_exists = 1;
                 end
             end
 
-            if flag_name_exisits == 0
+            if flag_name_exists == 0
                 i = length(obj.list_HW_data_generated);
                 obj.list_HW_data_generated{i+1} = this_name;
 
@@ -122,15 +146,15 @@ classdef True_SC_Data_Handling < handle
         function obj = func_initialize_list_HW_data_removed(obj, equipment, mission)
 
             this_name = equipment.name;
-            flag_name_exisits = 0;
+            flag_name_exists = 0;
 
             for i = 1:1:length(obj.list_HW_data_removed)
                 if strcmp( obj.list_HW_data_removed{i}, this_name )
-                    flag_name_exisits = 1;
+                    flag_name_exists = 1;
                 end
             end
 
-            if flag_name_exisits == 0
+            if flag_name_exists == 0
                 i = length(obj.list_HW_data_removed);
                 obj.list_HW_data_removed{i+1} = this_name;
 
@@ -181,6 +205,13 @@ classdef True_SC_Data_Handling < handle
                 else
                     obj.store.array_HW_data_removed(mission.storage.k_storage,:) = obj.array_HW_data_removed; % [kb]
                 end
+
+                % Additional Mission-Specific Storage Variables
+                if obj.flag_mission_specific_storage_variables_exists
+                    func_name = ['func_update_true_SC_data_handling_store_', obj.mode_selector_name];
+                    this_func_handle = str2func(func_name);
+                    obj = this_func_handle(obj, mission);
+                end
             end
 
         end
@@ -197,8 +228,8 @@ classdef True_SC_Data_Handling < handle
                         this_func_handle = str2func(func_name);
                         obj = this_func_handle(obj, mission, i_SC);
 
-                case 'Generic'
-                    obj = func_update_true_SC_data_handling_Generic(obj, mission, i_SC);
+                case 'generic'
+                    obj = func_update_true_SC_data_handling_generic(obj, mission, i_SC);
                 
                 otherwise
                     error('Data Handling mode not defined!')
@@ -217,7 +248,7 @@ classdef True_SC_Data_Handling < handle
         %% [ ] Methods: Update Generic Data Handling
         % Generic data handling code
 
-        function obj = func_update_true_SC_data_handling_Generic(obj, mission, i_SC)
+        function obj = func_update_true_SC_data_handling_generic(obj, mission, i_SC)
 
             obj.instantaneous_data_change = (obj.instantaneous_data_generated - obj.instantaneous_data_removed); % [kb]
             obj.data.store_instantaneous_data_change = obj.instantaneous_data_change; % [kb]
@@ -316,23 +347,23 @@ classdef True_SC_Data_Handling < handle
             if ~isempty(varargin)
                 chosen_memory = varargin{1};
                 i_SC = varargin{2};
-                mission.true_SC{i_SC}.true_SC_onboard_memory{chosen_memory}.instantaneous_capacity = mission.true_SC{i_SC}.true_SC_onboard_memory{chosen_memory}.instantaneous_capacity + this_instantaneous_data_generated; % [kb]
+                func_add_to_chosen_memory(mission.true_SC{i_SC}.true_SC_onboard_memory{chosen_memory}, this_instantaneous_data_generated); % [kb]
             else
                 obj.instantaneous_data_generated = obj.instantaneous_data_generated + this_instantaneous_data_generated; % [kb]
             end
 
             this_name = equipment.name;
-            flag_name_exisits = 0;
+            flag_name_exists = 0;
             this_idx = 0;
 
             for i = 1:1:length(obj.list_HW_data_generated)
                 if strcmp( obj.list_HW_data_generated{i}, this_name )
-                    flag_name_exisits = 1;
+                    flag_name_exists = 1;
                     this_idx = i;
                 end
             end
 
-            if flag_name_exisits == 0
+            if flag_name_exists == 0
                 error('HW SW not found!')
             else
                 obj.array_HW_data_generated(1,this_idx) = obj.array_HW_data_generated(1,this_idx) + this_instantaneous_data_generated; % [kb]
@@ -357,23 +388,23 @@ classdef True_SC_Data_Handling < handle
             if ~isempty(varargin)
                 chosen_memory = varargin{1};
                 i_SC = varargin{2};
-                mission.true_SC{i_SC}.true_SC_onboard_memory{chosen_memory}.instantaneous_capacity = mission.true_SC{i_SC}.true_SC_onboard_memory{chosen_memory}.instantaneous_capacity + this_instantaneous_data_generated; % [kb]
+                func_add_to_chosen_memory(mission.true_SC{i_SC}.true_SC_onboard_memory{chosen_memory}, this_instantaneous_data_generated); % [kb]
             else
                 obj.instantaneous_data_generated = obj.instantaneous_data_generated + this_instantaneous_data_generated; % [kb]
             end
 
             this_name = equipment.name;
-            flag_name_exisits = 0;
+            flag_name_exists = 0;
             this_idx = 0;
 
             for i = 1:1:length(obj.list_HW_data_generated)
                 if strcmp( obj.list_HW_data_generated{i}, this_name )
-                    flag_name_exisits = 1;
+                    flag_name_exists = 1;
                     this_idx = i;
                 end
             end
 
-            if flag_name_exisits == 0
+            if flag_name_exists == 0
                 error('HW SW not found!')
             else
                 obj.array_HW_data_generated(1,this_idx) = obj.array_HW_data_generated(1,this_idx) + this_instantaneous_data_generated; % [kb]
@@ -399,23 +430,23 @@ classdef True_SC_Data_Handling < handle
             if ~isempty(varargin)
                 chosen_memory = varargin{1};
                 i_SC = varargin{2};
-                mission.true_SC{i_SC}.true_SC_onboard_memory{chosen_memory}.instantaneous_capacity = mission.true_SC{i_SC}.true_SC_onboard_memory{chosen_memory}.instantaneous_capacity - this_instantaneous_data_removed; % [kb]
+                func_add_to_chosen_memory(mission.true_SC{i_SC}.true_SC_onboard_memory{chosen_memory}, -this_instantaneous_data_removed); % [kb]
             else
                 obj.instantaneous_data_removed = obj.instantaneous_data_removed + this_instantaneous_data_removed; % [kb]
             end
 
             this_name = equipment.name;
-            flag_name_exisits = 0;
+            flag_name_exists = 0;
             this_idx = 0;
 
             for i = 1:1:length(obj.list_HW_data_removed)
                 if strcmp( obj.list_HW_data_removed{i}, this_name )
-                    flag_name_exisits = 1;
+                    flag_name_exists = 1;
                     this_idx = i;
                 end
             end
 
-            if flag_name_exisits == 0
+            if flag_name_exists == 0
                 error('HW SW not found!')
             else
                 obj.array_HW_data_removed(1,this_idx) = obj.array_HW_data_removed(1,this_idx) + this_instantaneous_data_removed; % [kb]
@@ -427,3 +458,23 @@ classdef True_SC_Data_Handling < handle
     end
 end
 
+%% [ ] Methods: Add Data to a Chosen Memory
+% Adds (or removes, if negative) data in one onboard memory, used by the chosen-memory form of the data generated /
+% removed updates. Keeps the memory between 0 and its maximum_capacity and warns once per memory when data is lost.
+
+function func_add_to_chosen_memory(memory, delta_data)
+
+new_capacity = memory.instantaneous_capacity + delta_data; % [kb]
+
+if (new_capacity > memory.maximum_capacity) || (new_capacity < 0)
+    if ~isfield(memory.data, 'flag_warned_capacity') || ~memory.data.flag_warned_capacity
+        warning('MuSCAT:memory_capacity', '%s: data written beyond its capacity (%.4g kb outside [0, %.4g] kb); clamped. Further warnings for this memory are suppressed.', ...
+            memory.name, max(new_capacity - memory.maximum_capacity, -new_capacity), memory.maximum_capacity)
+        memory.data.flag_warned_capacity = true;
+    end
+    new_capacity = min(max(new_capacity, 0), memory.maximum_capacity); % [kb]
+end
+
+memory.instantaneous_capacity = new_capacity; % [kb]
+
+end

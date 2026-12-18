@@ -19,9 +19,22 @@ classdef True_SC_Science_Processor < handle
 
         instantaneous_data_removed_per_sample % [kb] : Data in kilo bits (kb)
 
-        mode_true_SC_science_processor_selector % [string] Select which Mode to run
+        mode_true_SC_science_processor_selector % [string] : Select which Mode to run
+        % - 'generic' : report instantaneous_power_consumed, the data generated (instantaneous_data_rate_generated) and
+        %   the data removed (instantaneous_data_removed_per_sample) to True_SC_Power and True_SC_Data_Handling, when
+        %   commanded (flag_executive) and switched on
+        % - 'mission specific' : func_update_true_SC_science_processor_<mode_selector_name> (which must report the power
+        %   and data itself)
+
+        mass % [kg] : Mass of this hardware, added to the SC by True_SC_Body (Optional, default = 0)
+
+        location % [m] : Location in body frame B, where its mass is added to the SC (Optional, default = the SC center of
+        % mass: then its mass is added to total_mass only, not to the COM or MI)
 
         %% [ ] Properties: Variables Computed Internally
+
+        flag_location_at_COM % [Boolean] : 1 if init_data.location was not given (the hardware is taken to be at the SC
+        % center of mass and location is set to the body location_COM at construction) #
 
         name % [string] 'Generic Sensor i'
 
@@ -35,9 +48,9 @@ classdef True_SC_Science_Processor < handle
 
         data % Other useful mission specific data
 
-        mode_selector_name % [string] Alternative name of mode
+        mode_selector_name % [string] : Suffix of the mission-specific functions, from init_data.mode_selector_name (Optional, default = mission.name with spaces replaced by '_')
 
-        flag_mission_specific_storage_variables_exists % [Boolean] Do additional mission-specific storage variables exisit? 
+        flag_mission_specific_storage_variables_exists % [Boolean] : 1 if func_update_true_SC_science_processor_store_<mode_selector_name> exists ('mission specific' mode only) #
 
         %% [ ] Properties: Storage Variables
 
@@ -58,6 +71,9 @@ classdef True_SC_Science_Processor < handle
                 obj.name = ['Science Processor ',num2str(i_HW)];
             end
 
+            % Mass and location (optional; added to the SC by True_SC_Body)
+            obj = func_initialize_hardware_mass_location(obj, init_data, mission, i_SC);
+
             obj.health = 1;
             obj.temperature = 10; % [deg C]
 
@@ -77,7 +93,7 @@ classdef True_SC_Science_Processor < handle
             if isfield(init_data, 'mode_selector_name')
                 obj.mode_selector_name = init_data.mode_selector_name;
             else
-                obj.mode_selector_name = mission.name;
+                obj.mode_selector_name = strrep(mission.name, ' ', '_');
             end
 
             % Initialize Variables to store: measurement_vector
@@ -88,36 +104,24 @@ classdef True_SC_Science_Processor < handle
             obj.store.instantaneous_power_consumed = zeros(mission.storage.num_storage_steps, length(obj.instantaneous_power_consumed)); % [W]
 
 
-            % Additional Science Processor Variables
+            % Additional Mission-Specific Science Processor Variables
+            obj.flag_mission_specific_storage_variables_exists = false;
             switch obj.mode_true_SC_science_processor_selector
 
                 case 'mission specific'
-                    func_name = ['func_true_SC_sci_pro_constructor_', obj.mode_selector_name];
+                    [flag_constructor_exists, obj.flag_mission_specific_storage_variables_exists] = func_check_mission_specific_functions('true_SC_science_processor', obj.mode_selector_name, 'Science Processor');
 
-                    if exist(func_name, 'file') == 2 || exist(func_name, 'builtin') == 5
-                        disp('Additional Mission-Specific Science Processor constructor function exists!');
+                    if flag_constructor_exists
+                        func_name = ['func_true_SC_science_processor_constructor_', obj.mode_selector_name];
                         this_func_handle = str2func(func_name);
-                        obj = this_func_handle(obj, mission, i_SC, i_HW);
-
-                    else
-                        disp('Additional Mission-Specific Science Processor constructor function does NOT exist.');
-                        % Do nothing!
+                        obj = this_func_handle(obj, init_data, mission, i_SC, i_HW);
                     end
+
+                case {'generic'}
+                    % Do nothing!
 
                 otherwise
                     disp('Additional Science Processor constructor mode not defined!')
-
-            end
-
-            % Additional Mission-Specific Storage Variables
-            func_name = ['func_update_true_SC_sci_pro_store_', obj.mode_selector_name];
-
-            if exist(func_name, 'file') == 2 || exist(func_name, 'builtin') == 5
-                disp('Additional Mission-Specific Science Processor storage function exists!');
-                obj.flag_mission_specific_storage_variables_exists = true;                
-            else
-                disp('Additional Mission-Specific Science Processor storage function does NOT exist.');
-                obj.flag_mission_specific_storage_variables_exists = false;
             end
 
             % Update Storage
@@ -138,7 +142,7 @@ classdef True_SC_Science_Processor < handle
         function obj = func_update_true_SC_science_processor_store(obj, mission)
 
             if mission.storage.flag_store_this_time_step == 1
-                obj.store.flag_executive(mission.storage.k_storage_attitude,:) = obj.flag_executive; % [Boolean]
+                obj.store.flag_executive(mission.storage.k_storage,:) = obj.flag_executive; % [Boolean]
 
                 if obj.flag_executive == 1
                     obj.store.instantaneous_data_rate_generated(mission.storage.k_storage,:) = obj.instantaneous_data_rate_generated; % [kbps]
@@ -147,7 +151,7 @@ classdef True_SC_Science_Processor < handle
                     
                     % Additional Mission-Specific Storage Variables
                     if obj.flag_mission_specific_storage_variables_exists
-                        func_name = ['func_update_true_SC_sci_pro_store_', obj.mode_selector_name];
+                        func_name = ['func_update_true_SC_science_processor_store_', obj.mode_selector_name];
                         this_func_handle = str2func(func_name);
                         obj = this_func_handle(obj, mission);
                     end
@@ -158,7 +162,8 @@ classdef True_SC_Science_Processor < handle
         end
 
         %% [ ] Methods: Main
-        % Update Science Processor
+        % When commanded (flag_executive) and switched on: set the power of the SC mode (if given), then report the power
+        % and data ('generic') or run the mission-specific update; store and reset flag_executive. Called every main step
 
         function obj = func_main_true_SC_science_processor(obj, mission, i_SC, i_HW)
 
@@ -172,10 +177,18 @@ classdef True_SC_Science_Processor < handle
                 switch obj.mode_true_SC_science_processor_selector
 
                     case 'mission specific'
-                        func_name = ['func_update_true_SC_sci_pro_', obj.mode_selector_name];
+                        func_name = ['func_update_true_SC_science_processor_', obj.mode_selector_name];
                         this_func_handle = str2func(func_name);
                         obj = this_func_handle(obj, mission, i_SC, i_HW);
-                    
+
+                    case 'generic'
+                        % Update Power Consumed
+                        func_update_instantaneous_power_consumed(mission.true_SC{i_SC}.true_SC_power, obj, mission);
+
+                        % Update Data Generated and Removed
+                        func_update_instantaneous_data_generated(mission.true_SC{i_SC}.true_SC_data_handling, obj, mission);
+                        func_update_instantaneous_data_removed(mission.true_SC{i_SC}.true_SC_data_handling, obj, mission);
+
                     otherwise
                         error('Science Processor mode not defined!')
 
@@ -183,7 +196,7 @@ classdef True_SC_Science_Processor < handle
 
             end
 
-            % Updates of Power and Data should happen within the function
+            % In 'mission specific' mode the power and data are reported by the mission function
 
             % Update Storage
             obj = func_update_true_SC_science_processor_store(obj, mission);

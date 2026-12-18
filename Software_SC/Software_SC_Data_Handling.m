@@ -15,7 +15,9 @@ classdef Software_SC_Data_Handling < handle
         % step to determine if using instantaneous_data_rate_generated or
         % instantaneous_data_generated_per_sample, which is slow
 
-        mode_software_SC_data_handling_selector % [string] Different Data Handling modes
+        mode_software_SC_data_handling_selector % [string] : Different Data Handling modes
+        % - 'generic' : mean_state_of_data_storage and total_data_storage from the onboard memories (func_update_mean_SoDS)
+        % - 'mission specific' : func_update_sw_SC_data_handling_<mode_selector_name>
 
         %% [ ] Properties: Variables Computed Internally
 
@@ -29,7 +31,9 @@ classdef Software_SC_Data_Handling < handle
 
         data % Other useful data
 
-        mode_selector_name % [string] Alternative name of mode
+        mode_selector_name % [string] : Suffix of the mission-specific functions, from init_data.mode_selector_name (Optional, default = mission.name with spaces replaced by '_')
+
+        flag_mission_specific_storage_variables_exists % [Boolean] : 1 if func_update_sw_SC_data_handling_store_<mode_selector_name> exists ('mission specific' mode only) #
 
         %% [ ] Properties: Storage Variables
 
@@ -53,7 +57,7 @@ classdef Software_SC_Data_Handling < handle
             if isfield(init_data, 'mode_software_SC_data_handling_selector')
                 obj.mode_software_SC_data_handling_selector = init_data.mode_software_SC_data_handling_selector;
             else
-                obj.mode_software_SC_data_handling_selector = 'Generic';
+                obj.mode_software_SC_data_handling_selector = 'generic';
             end
 
             if isfield(init_data, 'data')
@@ -65,7 +69,7 @@ classdef Software_SC_Data_Handling < handle
             if isfield(init_data, 'mode_selector_name')
                 obj.mode_selector_name = init_data.mode_selector_name;
             else
-                obj.mode_selector_name = mission.name;
+                obj.mode_selector_name = strrep(mission.name, ' ', '_');
             end
 
             % Initialize
@@ -78,6 +82,26 @@ classdef Software_SC_Data_Handling < handle
             obj.store.flag_executive = zeros(mission.storage.num_storage_steps, length(obj.flag_executive));
             obj.store.mean_state_of_data_storage = zeros(mission.storage.num_storage_steps, length(obj.mean_state_of_data_storage));
             obj.store.total_data_storage = zeros(mission.storage.num_storage_steps, length(obj.total_data_storage));
+
+            % Additional Mission-Specific Data Handling Variables
+            obj.flag_mission_specific_storage_variables_exists = false;
+            switch obj.mode_software_SC_data_handling_selector
+
+                case 'mission specific'
+                    [flag_constructor_exists, obj.flag_mission_specific_storage_variables_exists] = func_check_mission_specific_functions('sw_SC_data_handling', obj.mode_selector_name, 'Data Handling');
+
+                    if flag_constructor_exists
+                        func_name = ['func_sw_SC_data_handling_constructor_', obj.mode_selector_name];
+                        this_func_handle = str2func(func_name);
+                        obj = this_func_handle(obj, init_data, mission, i_SC);
+                    end
+
+                case 'generic'
+                    % Do nothing!
+
+                otherwise
+                    disp('Additional Data Handling constructor mode not defined!')
+            end
 
             % Update Storage
             obj = func_update_software_SC_data_handling_store(obj, mission);
@@ -96,6 +120,13 @@ classdef Software_SC_Data_Handling < handle
                 obj.store.flag_executive(mission.storage.k_storage,:) = obj.flag_executive; % [Boolean]
                 obj.store.mean_state_of_data_storage(mission.storage.k_storage,:) = obj.mean_state_of_data_storage; % [percentage]
                 obj.store.total_data_storage(mission.storage.k_storage,:) = obj.total_data_storage; % [kb]
+
+                % Additional Mission-Specific Storage Variables
+                if obj.flag_mission_specific_storage_variables_exists
+                    func_name = ['func_update_sw_SC_data_handling_store_', obj.mode_selector_name];
+                    this_func_handle = str2func(func_name);
+                    obj = this_func_handle(obj, mission);
+                end
             end
 
         end
@@ -109,12 +140,12 @@ classdef Software_SC_Data_Handling < handle
             switch obj.mode_software_SC_data_handling_selector
 
                 case 'mission specific'
-                        func_name = ['func_update_mean_SoDS_', obj.mode_selector_name];
+                        func_name = ['func_update_sw_SC_data_handling_', obj.mode_selector_name];
                         this_func_handle = str2func(func_name);
                         obj = this_func_handle(obj, mission, i_SC);
 
-                case 'Generic'
-                    % Update Mean SoC
+                case 'generic'
+                    % Update Mean SoDS
                     obj = func_update_mean_SoDS(obj, mission, i_SC);
 
                 otherwise

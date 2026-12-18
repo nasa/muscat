@@ -24,7 +24,7 @@ for j=1:1:length(Variable_Names)
                 cellData{i,j} = mission.true_time.store.time(i);
 
             case 'Date Time Stamp [UTC]'
-                cellData{i,j} = sec2cal(mission.true_time.store.date(i));
+                cellData{i,j} = func_date_to_string(mission.true_time.store.date(i));
 
             case 'Longitude [deg]'
                 cellData{i,j} = mission.true_SC{i_SC}.software_SC_executive.store.longitude(i);

@@ -13,8 +13,9 @@ classdef True_SC_ADC < handle
 
         angular_velocity % [rad/sec] : Angular velocity of inertial frame I with respect to the body frame B
 
-        mode_true_SC_attitude_dynamics_selector % [string] Different attitude dynamics modes
+        mode_true_SC_attitude_dynamics_selector % [string] : Different attitude dynamics modes
         % - 'Rigid' : Use Rigid Body Dynamics
+        % - 'mission specific' : func_update_true_SC_ADC_<mode_selector_name> (updates attitude and angular_velocity)
 
         %% [ ] Properties: Variables Computed Internally
 
@@ -35,6 +36,10 @@ classdef True_SC_ADC < handle
         ode_options % : Options for Matlab%s ODE function odeset( RelTol',1e-14,'AbsTol',1e-14)
         
         plot_handle % : plot handle for attitude visualization
+
+        mode_selector_name % [string] : Suffix of the mission-specific functions, from init_data.mode_selector_name (Optional, default = mission.name with spaces replaced by '_')
+
+        flag_mission_specific_storage_variables_exists % [Boolean] : 1 if func_update_true_SC_ADC_store_<mode_selector_name> exists ('mission specific' mode only) #
 
         %% [ ] Properties: Storage Variables
 
@@ -67,6 +72,12 @@ classdef True_SC_ADC < handle
 
             obj.mode_true_SC_attitude_dynamics_selector = init_data.mode_true_SC_attitude_dynamics_selector;
 
+            if isfield(init_data, 'mode_selector_name')
+                obj.mode_selector_name = init_data.mode_selector_name;
+            else
+                obj.mode_selector_name = strrep(mission.name, ' ', '_');
+            end
+
             % Initialize Variables to store: attitude and angular velocity of SC
             obj.store = [];
 
@@ -78,6 +89,26 @@ classdef True_SC_ADC < handle
             obj.store.total_torque = zeros(mission.storage.num_storage_steps_attitude, length(obj.total_torque));
             obj.store.total_wheel_momentum_BF = zeros(mission.storage.num_storage_steps_attitude, length(obj.total_wheel_momentum));
             obj.store.total_sc_momentum_BF = zeros(mission.storage.num_storage_steps_attitude, length(obj.total_sc_momentum));
+
+            % Additional Mission-Specific Attitude Dynamics Variables
+            obj.flag_mission_specific_storage_variables_exists = false;
+            switch obj.mode_true_SC_attitude_dynamics_selector
+
+                case 'mission specific'
+                    [flag_constructor_exists, obj.flag_mission_specific_storage_variables_exists] = func_check_mission_specific_functions('true_SC_ADC', obj.mode_selector_name, 'Attitude Dynamics');
+
+                    if flag_constructor_exists
+                        func_name = ['func_true_SC_ADC_constructor_', obj.mode_selector_name];
+                        this_func_handle = str2func(func_name);
+                        obj = this_func_handle(obj, init_data, mission);
+                    end
+
+                case {'Rigid'}
+                    % Do nothing!
+
+                otherwise
+                    disp('Additional Attitude Dynamics constructor mode not defined!')
+            end
 
             obj = func_update_true_SC_adc_store(obj, mission);
         end
@@ -95,6 +126,24 @@ classdef True_SC_ADC < handle
                 obj.store.total_torque(mission.storage.k_storage_attitude,:) = obj.total_torque; % [sec]
                 obj.store.total_wheel_momentum_BF(mission.storage.k_storage_attitude,:) = obj.total_wheel_momentum; % [Nms]
                 obj.store.total_sc_momentum_BF(mission.storage.k_storage_attitude,:) = obj.total_sc_momentum; % [Nms]
+
+                % Additional Mission-Specific Storage Variables
+                if obj.flag_mission_specific_storage_variables_exists
+                    func_name = ['func_update_true_SC_ADC_store_', obj.mode_selector_name];
+                    this_func_handle = str2func(func_name);
+                    obj = this_func_handle(obj, mission);
+                end
+            end
+        end
+
+        %% [ ] Methods: Store Attitude
+        % Store attitude and angular_velocity again at the current attitude storage index. Called by attitude controls
+        % that set the attitude directly (Oracle, Slew) after func_main_true_SC_ADC has stored this attitude step, so
+        % that the store holds the attitude used by the rest of the step
+        function obj = func_update_true_SC_adc_store_attitude(obj, mission)
+            if mission.storage.flag_store_this_time_step_attitude == 1
+                obj.store.attitude(mission.storage.k_storage_attitude,:) = obj.attitude; % [quaternion]
+                obj.store.angular_velocity(mission.storage.k_storage_attitude,:) = obj.angular_velocity; % [rad/sec]
             end
         end
 
@@ -102,7 +151,7 @@ classdef True_SC_ADC < handle
         %% [ ] Methods: Main
         % Update SC's Attitude and Angular Velocity
 
-        function obj = func_main_true_SC_attitude(obj, mission, i_SC)
+        function obj = func_main_true_SC_ADC(obj, mission, i_SC)
 
             switch obj.mode_true_SC_attitude_dynamics_selector
 
@@ -116,6 +165,11 @@ classdef True_SC_ADC < handle
 
                     % Update attitude and angular velocity
                     obj = func_true_SC_attitude_dynamics_rigid(obj, mission, i_SC);
+
+                case 'mission specific'
+                    func_name = ['func_update_true_SC_ADC_', obj.mode_selector_name];
+                    this_func_handle = str2func(func_name);
+                    obj = this_func_handle(obj, mission, i_SC);
 
                 otherwise
                     error('Havent written yet!')

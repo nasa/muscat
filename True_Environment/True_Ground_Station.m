@@ -1,5 +1,5 @@
 %% Class: True_Ground_Station
-% Tracks the data sent and recieved by Ground Station
+% Tracks the data sent and received by Ground Station
 
 classdef True_Ground_Station < handle
 
@@ -91,15 +91,15 @@ classdef True_Ground_Station < handle
         function obj = func_initialize_list_HW_data_transmitted(obj, equipment, mission)
 
             this_name = equipment.name;
-            flag_name_exisits = 0;
+            flag_name_exists = 0;
 
             for i = 1:1:length(obj.list_HW_data_transmitted)
                 if strcmp( obj.list_HW_data_transmitted{i}, this_name )
-                    flag_name_exisits = 1;
+                    flag_name_exists = 1;
                 end
             end
 
-            if flag_name_exisits == 0
+            if flag_name_exists == 0
                 i = length(obj.list_HW_data_transmitted);
                 obj.list_HW_data_transmitted{i+1} = this_name;
 
@@ -123,15 +123,15 @@ classdef True_Ground_Station < handle
         function obj = func_initialize_list_HW_data_received(obj, equipment, mission)
 
             this_name = equipment.name;
-            flag_name_exisits = 0;
+            flag_name_exists = 0;
 
             for i = 1:1:length(obj.list_HW_data_received)
                 if strcmp( obj.list_HW_data_received{i}, this_name )
-                    flag_name_exisits = 1;
+                    flag_name_exists = 1;
                 end
             end
 
-            if flag_name_exisits == 0
+            if flag_name_exists == 0
                 i = length(obj.list_HW_data_received);
                 obj.list_HW_data_received{i+1} = this_name;
 
@@ -217,17 +217,17 @@ classdef True_Ground_Station < handle
             obj.instantaneous_data_transmitted = obj.instantaneous_data_transmitted + this_instantaneous_data_transmitted; % [kb]
 
             this_name = equipment.name;
-            flag_name_exisits = 0;
+            flag_name_exists = 0;
             this_idx = 0;
 
             for i = 1:1:length(obj.list_HW_data_transmitted)
                 if strcmp( obj.list_HW_data_transmitted{i}, this_name )
-                    flag_name_exisits = 1;
+                    flag_name_exists = 1;
                     this_idx = i;
                 end
             end
 
-            if flag_name_exisits == 0
+            if flag_name_exists == 0
                 error('HW not found!')
             else
                 obj.array_HW_data_transmitted(1,this_idx) = obj.array_HW_data_transmitted(1,this_idx) + this_instantaneous_data_transmitted; % [kb]
@@ -253,17 +253,17 @@ classdef True_Ground_Station < handle
             obj.instantaneous_data_received = obj.instantaneous_data_received + this_instantaneous_data_received; % [kb]
 
             this_name = equipment.name;
-            flag_name_exisits = 0;
+            flag_name_exists = 0;
             this_idx = 0;
 
             for i = 1:1:length(obj.list_HW_data_received)
                 if strcmp( obj.list_HW_data_received{i}, this_name )
-                    flag_name_exisits = 1;
+                    flag_name_exists = 1;
                     this_idx = i;
                 end
             end
 
-            if flag_name_exisits == 0
+            if flag_name_exists == 0
                 error('HW not found!')
             else
                 obj.array_HW_data_received(1,this_idx) = obj.array_HW_data_received(1,this_idx) + this_instantaneous_data_received; % [kb]

@@ -15,7 +15,9 @@ classdef Software_SC_Communication  < handle
                                     % step to determine if using instantaneous_data_rate_generated or
                                     % instantaneous_data_generated_per_sample, which is slow
 
-        mode_software_SC_communication_selector % [string] Different communication modes
+        mode_software_SC_communication_selector % [string] : Communication mode
+        % - 'generic' : func_update_sw_SC_communication_generic (downlink in mode 'Telecom' to executive.data.Telecom_GS_index)
+        % - 'mission specific' : func_update_sw_SC_communication_<mode_selector_name>
 
         attitude_error_threshold % [rad]
 
@@ -29,7 +31,9 @@ classdef Software_SC_Communication  < handle
 
         data % Other useful data
 
-        mode_selector_name % [string] Alternative name of mode
+        mode_selector_name % [string] : Suffix of the mission-specific functions, from init_data.mode_selector_name (Optional, default = mission.name with spaces replaced by '_')
+
+        flag_mission_specific_storage_variables_exists % [Boolean] : 1 if func_update_sw_SC_communication_store_<mode_selector_name> exists ('mission specific' mode only) #
 
         last_communication_time % [sec]
         wait_time_comm_dte  % [sec] time to wait for communicating info to earth
@@ -53,6 +57,9 @@ classdef Software_SC_Communication  < handle
 
             obj.instantaneous_data_generated_per_sample = init_data.instantaneous_data_generated_per_sample; % [kb]
             obj.mode_software_SC_communication_selector = init_data.mode_software_SC_communication_selector; % [string]
+            if ~any(strcmp(obj.mode_software_SC_communication_selector, {'mission specific', 'generic'}))
+                error('Communication mode ''%s'' not defined! Use ''mission specific'' (with mode_selector_name) or ''generic''.', obj.mode_software_SC_communication_selector)
+            end
 
             obj.attitude_error_threshold = deg2rad(init_data.attitude_error_threshold_deg); % [rad]
 
@@ -67,7 +74,7 @@ classdef Software_SC_Communication  < handle
             if isfield(init_data, 'mode_selector_name')
                 obj.mode_selector_name = init_data.mode_selector_name;
             else
-                obj.mode_selector_name = mission.name;
+                obj.mode_selector_name = strrep(mission.name, ' ', '_');
             end
 
             % Initialize communication time tracker
@@ -93,6 +100,26 @@ classdef Software_SC_Communication  < handle
             obj.store.flag_executive = zeros(mission.storage.num_storage_steps, length(obj.flag_executive));
             obj.store.this_attitude_error = zeros(mission.storage.num_storage_steps, length(obj.this_attitude_error));
 
+            % Additional Mission-Specific Communication Variables
+            obj.flag_mission_specific_storage_variables_exists = false;
+            switch obj.mode_software_SC_communication_selector
+
+                case 'mission specific'
+                    [flag_constructor_exists, obj.flag_mission_specific_storage_variables_exists] = func_check_mission_specific_functions('sw_SC_communication', obj.mode_selector_name, 'Communication');
+
+                    if flag_constructor_exists
+                        func_name = ['func_sw_SC_communication_constructor_', obj.mode_selector_name];
+                        this_func_handle = str2func(func_name);
+                        obj = this_func_handle(obj, init_data, mission, i_SC);
+                    end
+
+                case 'generic'
+                    % Do nothing!
+
+                otherwise
+                    disp('Additional Communication constructor mode not defined!')
+            end
+
             % Update Storage
             obj = func_update_software_SC_communication_store(obj, mission);
 
@@ -109,6 +136,13 @@ classdef Software_SC_Communication  < handle
             if mission.storage.flag_store_this_time_step == 1
                 obj.store.flag_executive(mission.storage.k_storage,:) = obj.flag_executive; % [Boolean]
                 obj.store.this_attitude_error(mission.storage.k_storage,:) = obj.this_attitude_error; % [rad]
+
+                % Additional Mission-Specific Storage Variables
+                if obj.flag_mission_specific_storage_variables_exists
+                    func_name = ['func_update_sw_SC_communication_store_', obj.mode_selector_name];
+                    this_func_handle = str2func(func_name);
+                    obj = this_func_handle(obj, mission);
+                end
             end
 
         end
@@ -123,15 +157,15 @@ classdef Software_SC_Communication  < handle
                 switch obj.mode_software_SC_communication_selector
 
                     case 'mission specific'
-                        func_name = ['func_update_software_SC_communication_', obj.mode_selector_name];
+                        func_name = ['func_update_sw_SC_communication_', obj.mode_selector_name];
                         this_func_handle = str2func(func_name);
                         obj = this_func_handle(obj, mission, i_SC);
 
-                    case 'Multi-GS Generic'
-                        obj = func_update_software_SC_communication_MultiGS_Generic(obj, mission, i_SC);
+                    case 'generic'
+                        obj = func_update_sw_SC_communication_generic(obj, mission, i_SC);
 
                     otherwise
-                        disp('Communication mode not defined!')
+                        error('Communication mode not defined!')
                 end
 
                 % Update Data Generated

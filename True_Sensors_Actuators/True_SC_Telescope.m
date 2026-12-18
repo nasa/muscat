@@ -14,11 +14,16 @@ classdef True_SC_Telescope < handle
 
         instantaneous_data_compression % [float <= 1] : Telescope data compression (Optional)
 
-        mode_true_SC_telescope_selector % [string]
+        mode_true_SC_telescope_selector % [string] : Telescope mode
+        % - 'generic' : func_update_true_SC_telescope_generic, one default target at RA = Dec = 0
+        % - 'mission specific' : func_update_true_SC_telescope_<mode_selector_name> (the constructor function sets the targets)
 
         measurement_wait_time % [sec] How often can measurements be taken?
 
-        location % [m] : Location of sensor, in body frame B
+        mass % [kg] : Mass of this hardware, added to the SC by True_SC_Body (Optional, default = 0)
+
+        location % [m] : Location in body frame B, where its mass is added to the SC (Optional, default = the SC center of
+        % mass: then its mass is added to total_mass only, not to the COM or MI)
 
         orientation % [unit vector] : Normal vector from location
 
@@ -49,6 +54,9 @@ classdef True_SC_Telescope < handle
 
         %% [ ] Properties: Variables Computed Internally
 
+        flag_location_at_COM % [Boolean] : 1 if init_data.location was not given (the hardware is taken to be at the SC
+        % center of mass and location is set to the body location_COM at construction) #
+
         name % [string] 'telescope i'
 
         health % [integer] Health of sensor/actuator
@@ -74,7 +82,9 @@ classdef True_SC_Telescope < handle
 
         data % Other useful data
 
-        mode_selector_name % [string] Alternative name of mode
+        mode_selector_name % [string] : Suffix of the mission-specific functions, from init_data.mode_selector_name (Optional, default = mission.name with spaces replaced by '_')
+
+        flag_mission_specific_storage_variables_exists % [Boolean] : 1 if func_update_true_SC_telescope_store_<mode_selector_name> exists ('mission specific' mode only) #
 
         %% [ ] Properties: Storage Variables
 
@@ -109,7 +119,8 @@ classdef True_SC_Telescope < handle
 
             obj.measurement_time = 0; % [sec]
 
-            obj.location = init_data.location; % [m]
+            % Mass and location (optional; added to the SC by True_SC_Body)
+            obj = func_initialize_hardware_mass_location(obj, init_data, mission, i_SC);
             obj.orientation = init_data.orientation; % [unit vector]
             obj.orientation_up = init_data.orientation_up; % [unit vector]
 
@@ -140,28 +151,28 @@ classdef True_SC_Telescope < handle
             if isfield(init_data, 'mode_selector_name')
                 obj.mode_selector_name = init_data.mode_selector_name;
             else
-                obj.mode_selector_name = mission.name;
+                obj.mode_selector_name = strrep(mission.name, ' ', '_');
             end
+
+            % Initialize store
+            obj.store = [];
 
 
             % Additional Mission-Specific Telescope Variables
+            obj.flag_mission_specific_storage_variables_exists = false;
             switch obj.mode_true_SC_telescope_selector
 
                 case 'mission specific'
-                    func_name = ['func_true_SC_telescope_constructor_', obj.mode_selector_name];     
+                    [flag_constructor_exists, obj.flag_mission_specific_storage_variables_exists] = func_check_mission_specific_functions('true_SC_telescope', obj.mode_selector_name, 'Telescope');
 
-                    if exist(func_name, 'file') == 2 || exist(func_name, 'builtin') == 5
-                            disp('Additional Mission-Specific Telescope constructor function exists!');
-                            this_func_handle = str2func(func_name);
-                            obj = this_func_handle(obj, mission, i_SC, i_HW);
+                    if flag_constructor_exists
+                        func_name = ['func_true_SC_telescope_constructor_', obj.mode_selector_name];
+                        this_func_handle = str2func(func_name);
+                        obj = this_func_handle(obj, init_data, mission, i_SC, i_HW);
+                    end
 
-                        else
-                            disp('Additional Mission-Specific Telescope constructor function does NOT exist.');
-                            % Do nothing! 
-                    end                   
-                
                 otherwise
-                    % Default values
+                    % 'generic' (and any other mode): Default values
                     obj.desired_RA = 0; % [deg]
                     obj.desired_Dec = 0; % [deg]
                     obj.num_telescope_target = 1; % [integer]
@@ -176,7 +187,6 @@ classdef True_SC_Telescope < handle
 
 
             % Initialize Variables to store:
-            obj.store = [];
             obj.store.flag_take_image = zeros(mission.storage.num_storage_steps, length(obj.data.flag_take_image));
             obj.store.flag_executive = zeros(mission.storage.num_storage_steps, length(obj.flag_executive));
             obj.store.instantaneous_data_generated_per_sample = zeros(mission.storage.num_storage_steps, length(obj.instantaneous_data_generated_per_sample)); % [kb]
@@ -185,7 +195,6 @@ classdef True_SC_Telescope < handle
             obj.store.desired_Dec = zeros(mission.storage.num_storage_steps, length(obj.desired_Dec)); % [deg]
             obj.store.this_telescope_target_idx = zeros(mission.storage.num_storage_steps, length(obj.this_telescope_target_idx)); % [integer]
             obj.store.obs_time_telescope_target = zeros(mission.storage.num_storage_steps, length(obj.obs_time_telescope_target)); % [array]
-
 
             % Update Storage
             obj = func_update_true_SC_telescope_store(obj, mission);
@@ -219,13 +228,21 @@ classdef True_SC_Telescope < handle
 
                 if obj.flag_executive == 1
                     obj.store.flag_take_image(mission.storage.k_storage,:) = obj.data.flag_take_image; % [Boolean]
-                    obj.store.instantaneous_data_generated_per_sample(mission.storage.k_storage,:) = obj.instantaneous_data_generated_per_sample; % [kbps]
+                    obj.store.instantaneous_data_generated_per_sample(mission.storage.k_storage,:) = obj.instantaneous_data_generated_per_sample; % [kb]
                     obj.store.instantaneous_power_consumed(mission.storage.k_storage,:) = obj.instantaneous_power_consumed; % [W]
                     obj.store.desired_RA(mission.storage.k_storage,:) = obj.desired_RA; % [deg]
                     obj.store.desired_Dec(mission.storage.k_storage,:) = obj.desired_Dec; % [deg]
                     obj.store.this_telescope_target_idx(mission.storage.k_storage,:) = obj.this_telescope_target_idx;
                     obj.store.obs_time_telescope_target(mission.storage.k_storage,:) = obj.obs_time_telescope_target;
                 end
+
+                % Additional Mission-Specific Storage Variables
+                if obj.flag_mission_specific_storage_variables_exists
+                    func_name = ['func_update_true_SC_telescope_store_', obj.mode_selector_name];
+                    this_func_handle = str2func(func_name);
+                    obj = this_func_handle(obj, mission);
+                end
+
             end
 
         end
@@ -246,11 +263,11 @@ classdef True_SC_Telescope < handle
 
                     switch obj.mode_true_SC_telescope_selector
 
-                        case 'Simple'
-                            obj = func_true_SC_telescope_Simple(obj, mission, i_SC, i_HW);
+                        case 'generic'
+                            obj = func_update_true_SC_telescope_generic(obj, mission, i_SC, i_HW);
 
                         case 'mission specific'
-                            func_name = ['func_true_SC_telescope_', obj.mode_selector_name];
+                            func_name = ['func_update_true_SC_telescope_', obj.mode_selector_name];
                             this_func_handle = str2func(func_name);
                             obj = this_func_handle(obj, mission, i_SC, i_HW);
 
@@ -284,11 +301,9 @@ classdef True_SC_Telescope < handle
 
         end
 
-        %% [ ] Methods: Simple Telescope
-        % Simple Telescope mode
-
-
-        function obj = func_true_SC_telescope_Simple(obj, mission, i_SC, i_HW)
+        %% [ ] Methods: Generic Telescope
+        % Generic Telescope mode: data per image from the resolution and compression, and the optional image plot
+        function obj = func_update_true_SC_telescope_generic(obj, mission, i_SC, i_HW)
 
             obj.instantaneous_data_generated_per_sample = obj.instantaneous_data_compression * obj.instantaneous_data_generated_per_pixel * obj.resolution(1) * obj.resolution(2); % [kb]
 
@@ -322,6 +337,8 @@ classdef True_SC_Telescope < handle
             camproj('perspective');
             axis image
             axis off;
+            % Axes fills the figure, so the field of view spans the full image (resolution)
+            set(gca, 'Units', 'normalized', 'Position', [0 0 1 1])
 
 
             % Light comming from sun
@@ -341,7 +358,8 @@ classdef True_SC_Telescope < handle
 
             y_true_hat = (mission.true_SC{i_SC}.true_SC_adc.rotation_matrix * obj.orientation_up')';
 
-            camtarget(target_distance * x_true_hat)
+            % Look along the boresight from the SC (campos), not from the target
+            camtarget(mission.true_SC{i_SC}.true_SC_orbit_propagation.position_relative_target + target_distance * x_true_hat)
             camup([y_true_hat(1), y_true_hat(2), y_true_hat(3)])
 
             % Plot Stars
@@ -360,7 +378,8 @@ classdef True_SC_Telescope < handle
                 hold on
 
                 for s = 1:1:length(idx_array)
-                    this_star = target_distance * mission.true_stars.all_stars_unit_vector(idx_array(s),:);
+                    % Stars are placed along their directions as seen from the SC, far beyond the target
+                this_star = mission.true_SC{i_SC}.true_SC_orbit_propagation.position_relative_target + 10*target_distance * mission.true_stars.all_stars_unit_vector(idx_array(s),:);
                     plot3(this_star(1),this_star(2),this_star(3),'*w','MarkerSize',(1 + mission.true_stars.maximum_magnitude - mission.true_stars.magnitude_visible(idx_array(s))),'MarkerFaceColor','w','MarkerEdgeColor','w')
                 end
             end

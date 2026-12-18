@@ -35,22 +35,24 @@ end
 [V1, ~] = LAMBERTBATTIN(r1, r2, 'pro', tof);
 
 % Compute required Delta-V
-obj.data.desired_control_DeltaV = V1' - 1e3*SC_pos_t_DeltaV(4:6); % [m/s]
+obj.desired_control_DeltaV = V1' - 1e3*SC_pos_t_DeltaV(4:6); % [m/s]
 
 % Now that we have the new deltaV we can update the intercept distance.
-% Estimate SB orbit
+% Estimate SB orbit from now to the intercept time (the same final time as the SC propagation below)
 this_target_pos_vel_current = [mission.true_SC{i_SC}.software_SC_estimate_orbit.position_target(:);
     mission.true_SC{i_SC}.software_SC_estimate_orbit.velocity_target(:)];
+target_time_array = unique([0, obj.data.time_horizon_DeltaV+obj.data.time_horizon_data_cutoff : 10 : obj.data.time_intercept - mission.true_time.time]); % [sec] Ends at the same time as the SC propagation below
+Sun_pos_target = cspice_spkezr('10', mission.true_time.date + target_time_array, 'J2000', 'NONE', '10');
 [~, X] = ode113(@(t, X) func_orbit_SB_body(t, X, ...
     mission.true_solar_system.SS_body{mission.true_solar_system.index_Sun}.mu, ...
-    Sun_pos_t0_tf, this_time_array), this_time_array, this_target_pos_vel_current, obj.data.options);
+    Sun_pos_target, target_time_array), target_time_array, this_target_pos_vel_current, obj.data.options);
 SB_pos_t0_tf = X';
 
 
 % Estimate SC orbit
 % We propagate using the time after the deltaV begins (after time_horizon_DeltaV)
 new_this_time_array = obj.data.time_horizon_DeltaV+obj.data.time_horizon_data_cutoff : 10 : obj.data.time_intercept - mission.true_time.time; % [sec]
-new_this_SC_pos_vel_current = [SC_pos_t_DeltaV(1:3); SC_pos_t_DeltaV(4:6) + (1e-3*obj.data.desired_control_DeltaV)]; % [km, km/sec]
+new_this_SC_pos_vel_current = [SC_pos_t_DeltaV(1:3); SC_pos_t_DeltaV(4:6) + (1e-3*obj.desired_control_DeltaV)]; % [km, km/sec]
 Sun_pos_t0_tf = cspice_spkezr('10', mission.true_time.date + new_this_time_array, 'J2000', 'NONE', '10');
 
 [~,X] = ode113(@(t,X) func_orbit_SB_body(t,X, mission.true_solar_system.SS_body{mission.true_solar_system.index_Sun}.mu, Sun_pos_t0_tf, new_this_time_array),new_this_time_array,new_this_SC_pos_vel_current,obj.data.options);
@@ -88,7 +90,7 @@ end
 
 % Estimate fuel required
 sc_mass = mission.true_SC{i_SC}.true_SC_body.total_mass;
-deltaV_magnitude = norm(obj.data.desired_control_DeltaV);
+deltaV_magnitude = norm(obj.desired_control_DeltaV);
 obj.data.estimated_fuel_required = sc_mass * deltaV_magnitude / (g0 * avg_isp);
 
 % Check if we have sufficient fuel
@@ -119,6 +121,6 @@ else
 end
 
 obj.data.desired_DeltaV_achieved = false;
-obj.data.total_DeltaV_executed = zeros(3,1); % [m/sec]
+obj.total_DeltaV_executed = zeros(3,1); % [m/sec]
 obj.data.desired_attitude_for_DeltaV_achieved = false;
 end

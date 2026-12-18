@@ -9,7 +9,8 @@ set(plot_handle,'units','normalized','outerposition',[0 0 1 1])
 set(plot_handle,'PaperPositionMode','auto');
 
 % Check if we should plot in days or seconds
-plot_in_days = isfield(mission.true_time, 'data') && isfield(mission.true_time.data, 'time_fraction');
+% (mission.true_time is a class object, so isfield cannot be used on it; data is a struct)
+plot_in_days = isstruct(mission.true_time.data) && isfield(mission.true_time.data, 'time_fraction') && isfield(mission.true_time.data, 'days');
 
 % Determine the number of subplots (4 if we have antenna data, 3 if not)
 if isfield(mission.true_SC{i_SC}, 'true_SC_radio_antenna') && ~isempty(mission.true_SC{i_SC}.true_SC_radio_antenna)

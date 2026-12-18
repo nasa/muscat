@@ -14,7 +14,9 @@ classdef Software_SC_Control_Attitude < handle
                                     % step to determine if using instantaneous_data_rate_generated or
                                     % instantaneous_data_generated_per_sample, which is slow
 
-        mode_software_SC_control_attitude_selector % [string] Different attitude control modes        
+        mode_software_SC_control_attitude_selector % [string] : Different attitude control modes
+        % - 'generic' : Do nothing (desired_attitude stays as it is)
+        % - 'mission specific' : func_update_sw_SC_control_attitude_<mode_selector_name>
         
         %% [ ] Properties: Variables Computed Internally
 
@@ -40,9 +42,9 @@ classdef Software_SC_Control_Attitude < handle
 
         data % Other useful data
 
-        mode_selector_name % [string] Alternative name of mode
+        mode_selector_name % [string] : Suffix of the mission-specific functions, from init_data.mode_selector_name (Optional, default = mission.name with spaces replaced by '_')
 
-        flag_mission_specific_storage_variables_exists % [Boolean] Do additional mission-specific storage variables exisit? 
+        flag_mission_specific_storage_variables_exists % [Boolean] : 1 if func_update_sw_SC_control_attitude_store_<mode_selector_name> exists ('mission specific' mode only) #
 
         desaturation_procedure % [Bool] - Is the procedure started ?
         thruster_contribution_matix        % thruster contribution
@@ -92,7 +94,7 @@ classdef Software_SC_Control_Attitude < handle
             if isfield(init_data, 'mode_selector_name')
                 obj.mode_selector_name = init_data.mode_selector_name;
             else
-                obj.mode_selector_name = mission.name;
+                obj.mode_selector_name = strrep(mission.name, ' ', '_');
             end
 
             
@@ -150,36 +152,24 @@ classdef Software_SC_Control_Attitude < handle
 
 
             % Additional Mission-Specific Control Attitude Variables
+            obj.flag_mission_specific_storage_variables_exists = false;
             switch obj.mode_software_SC_control_attitude_selector
 
                 case 'mission specific'
-                    func_name = ['func_sw_SC_ctrl_attitude_constructor_', obj.mode_selector_name];
+                    [flag_constructor_exists, obj.flag_mission_specific_storage_variables_exists] = func_check_mission_specific_functions('sw_SC_control_attitude', obj.mode_selector_name, 'Control Attitude');
 
-                    if exist(func_name, 'file') == 2 || exist(func_name, 'builtin') == 5
-                            disp('Additional Mission-Specific Control Attitude constructor function exists!');
-                            this_func_handle = str2func(func_name);
-                            obj = this_func_handle(obj, init_data, mission, i_SC);
+                    if flag_constructor_exists
+                        func_name = ['func_sw_SC_control_attitude_constructor_', obj.mode_selector_name];
+                        this_func_handle = str2func(func_name);
+                        obj = this_func_handle(obj, init_data, mission, i_SC);
+                    end
 
-                        else
-                            disp('Additional Mission-Specific Control Attitude constructor function does NOT exist.');
-                            % Do nothing! 
-                    end                                                                  
+                case 'generic'
+                    % Do nothing!
 
                 otherwise
                     disp('Additional Control Attitude constructor mode not defined!')
             end
-
-            % Additional Mission-Specific Storage Variables
-            func_name = ['func_update_sw_SC_control_attitude_store_', obj.mode_selector_name];
-
-            if exist(func_name, 'file') == 2 || exist(func_name, 'builtin') == 5
-                disp('Additional Mission-Specific Control Attitude storage function exists!');
-                obj.flag_mission_specific_storage_variables_exists = true;                
-            else
-                disp('Additional Mission-Specific Control Attitude storage function does NOT exist.');
-                obj.flag_mission_specific_storage_variables_exists = false;
-            end            
-
 
             % Update Storage
             obj = func_update_software_SC_control_attitude_store(obj, mission);
@@ -233,10 +223,13 @@ classdef Software_SC_Control_Attitude < handle
                 switch obj.mode_software_SC_control_attitude_selector
 
                     case 'mission specific'
-                        func_name = ['func_update_software_SC_control_attitude_', obj.mode_selector_name];
+                        func_name = ['func_update_sw_SC_control_attitude_', obj.mode_selector_name];
                         this_func_handle = str2func(func_name);
                         obj = this_func_handle(obj, mission, i_SC);
-                         
+
+                    case 'generic'
+                        % Do nothing!
+
                     otherwise
                         error('Attitude Control mode not defined!')
                 end

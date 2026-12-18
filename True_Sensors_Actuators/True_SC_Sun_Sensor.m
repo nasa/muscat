@@ -17,7 +17,11 @@ classdef True_SC_Sun_Sensor < handle
                                     % step to determine if using instantaneous_data_rate_generated or
                                     % instantaneous_data_generated_per_sample, which is slow
 
-        mode_true_SC_sun_sensor_selector % [string]
+        mode_true_SC_sun_sensor_selector % [string] : Sun sensor mode
+        % - 'Truth' : true Sun direction
+        % - 'generic' : true Sun direction with noise (func_true_SC_sun_sensor_generic)
+        % - 'Simple with Sun in FOV' : 'generic', and no measurement when the Sun is outside the field of view
+        % - 'mission specific' : func_update_true_SC_sun_sensor_<mode_selector_name>
         % - Truth
         % - Simple
         % - Simple with Sun in FOV
@@ -26,13 +30,19 @@ classdef True_SC_Sun_Sensor < handle
 
         measurement_wait_time % [sec]
 
-        location % [m] : Location of sensor, in body frame B
+        mass % [kg] : Mass of this hardware, added to the SC by True_SC_Body (Optional, default = 0)
+
+        location % [m] : Location in body frame B, where its mass is added to the SC (Optional, default = the SC center of
+        % mass: then its mass is added to total_mass only, not to the COM or MI)
 
         orientation % [unit vector] : Normal vector from location
 
         field_of_view % [deg] : Field of view (FOV) of the camera in deg (No measurement if Sun is outside this FOV)
 
         %% [ ] Properties: Variables Computed Internally
+
+        flag_location_at_COM % [Boolean] : 1 if init_data.location was not given (the hardware is taken to be at the SC
+        % center of mass and location is set to the body location_COM at construction) #
 
         name % [string] 'Sun Sensor i'
 
@@ -49,6 +59,10 @@ classdef True_SC_Sun_Sensor < handle
         flag_executive % [Boolean] Executive has told this sensor/actuator to do its job
 
         data % Other useful data
+
+        mode_selector_name % [string] : Suffix of the mission-specific functions, from init_data.mode_selector_name (Optional, default = mission.name with spaces replaced by '_')
+
+        flag_mission_specific_storage_variables_exists % [Boolean] : 1 if func_update_true_SC_sun_sensor_store_<mode_selector_name> exists ('mission specific' mode only) #
 
         %% [ ] Properties: Storage Variables
 
@@ -76,6 +90,12 @@ classdef True_SC_Sun_Sensor < handle
             obj.instantaneous_data_generated_per_sample = init_data.instantaneous_data_generated_per_sample; % [kb]
 
             obj.mode_true_SC_sun_sensor_selector = init_data.mode_true_SC_sun_sensor_selector; % [string]
+
+            if isfield(init_data, 'mode_selector_name')
+                obj.mode_selector_name = init_data.mode_selector_name;
+            else
+                obj.mode_selector_name = strrep(mission.name, ' ', '_');
+            end
             obj.measurement_wait_time = init_data.measurement_wait_time; % [sec]
             obj.measurement_noise = init_data.measurement_noise; % [rad]
 
@@ -85,7 +105,8 @@ classdef True_SC_Sun_Sensor < handle
 
             obj.measurement_time = -inf; % [sec]
 
-            obj.location = init_data.location; % [m]
+            % Mass and location (optional; added to the SC by True_SC_Body)
+            obj = func_initialize_hardware_mass_location(obj, init_data, mission, i_SC);
             obj.orientation = init_data.orientation; % [unit vector]
             obj.field_of_view = init_data.field_of_view; % [deg]
 
@@ -98,6 +119,26 @@ classdef True_SC_Sun_Sensor < handle
             % Initialize Variables to store: measurement_vector
             obj.store = [];
             obj.store.measurement_vector = zeros(mission.storage.num_storage_steps, length(obj.measurement_vector));
+
+            % Additional Mission-Specific Sun Sensor Variables
+            obj.flag_mission_specific_storage_variables_exists = false;
+            switch obj.mode_true_SC_sun_sensor_selector
+
+                case 'mission specific'
+                    [flag_constructor_exists, obj.flag_mission_specific_storage_variables_exists] = func_check_mission_specific_functions('true_SC_sun_sensor', obj.mode_selector_name, 'Sun Sensor');
+
+                    if flag_constructor_exists
+                        func_name = ['func_true_SC_sun_sensor_constructor_', obj.mode_selector_name];
+                        this_func_handle = str2func(func_name);
+                        obj = this_func_handle(obj, init_data, mission, i_SC, i_HW);
+                    end
+
+                case {'generic', 'Truth', 'Simple with Sun in FOV'}
+                    % Do nothing!
+
+                otherwise
+                    disp('Additional Sun Sensor constructor mode not defined!')
+            end
 
             % Update Storage
             obj = func_update_true_SC_sun_sensor_store(obj, mission);
@@ -117,6 +158,13 @@ classdef True_SC_Sun_Sensor < handle
 
             if mission.storage.flag_store_this_time_step_attitude == 1
                 obj.store.measurement_vector(mission.storage.k_storage_attitude,:) = obj.measurement_vector; % [quaternion]
+
+                % Additional Mission-Specific Storage Variables
+                if obj.flag_mission_specific_storage_variables_exists
+                    func_name = ['func_update_true_SC_sun_sensor_store_', obj.mode_selector_name];
+                    this_func_handle = str2func(func_name);
+                    obj = this_func_handle(obj, mission);
+                end
             end
 
         end
@@ -139,8 +187,13 @@ classdef True_SC_Sun_Sensor < handle
                         case 'Truth'
                             obj = func_true_SC_sun_sensor_Truth(obj, mission, i_SC);
 
-                        case 'Simple'
-                            obj = func_true_SC_sun_sensor_Simple(obj, mission, i_SC);
+                        case 'generic'
+                            obj = func_true_SC_sun_sensor_generic(obj, mission, i_SC);
+
+                        case 'mission specific'
+                            func_name = ['func_update_true_SC_sun_sensor_', obj.mode_selector_name];
+                            this_func_handle = str2func(func_name);
+                            obj = this_func_handle(obj, mission, i_SC);
 
                         case 'Simple with Sun in FOV'
 
@@ -150,7 +203,7 @@ classdef True_SC_Sun_Sensor < handle
                             Sun_vector_normalized = func_normalize_vec(Sun_vector); % [unit vector]
 
                             if func_angle_between_vectors(this_orientation, Sun_vector_normalized) <= deg2rad(obj.field_of_view)
-                                obj = func_true_SC_sun_sensor_Simple(obj, mission, i_SC);
+                                obj = func_true_SC_sun_sensor_generic(obj, mission, i_SC);
                             else
                                 % Measurement doesn't exist
                                 obj.measurement_vector = nan(1,4);
@@ -195,7 +248,7 @@ classdef True_SC_Sun_Sensor < handle
         %% [ ] Methods: Simple
         % Sun Sensor mode
 
-        function obj = func_true_SC_sun_sensor_Simple(obj, mission, i_SC)
+        function obj = func_true_SC_sun_sensor_generic(obj, mission, i_SC)
             % OLD Incorrect Method
             % obj.measurement_vector = func_quaternion_properize( mission.true_SC{i_SC}.true_SC_adc.attitude + obj.measurement_noise*randn(1,4) );
 

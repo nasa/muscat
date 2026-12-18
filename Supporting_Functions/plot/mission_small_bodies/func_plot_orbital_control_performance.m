@@ -561,7 +561,7 @@ function func_plot_orbital_control_performance(mission, i_SC)
         set(gca, 'FontSize', mission.storage.plot_parameters.standard_font_size, 'FontName', mission.storage.plot_parameters.standard_font_type);
         hold off;
         
-        % Plot 9: Micro Thruster Consumption
+        % Plot 9: RCS Thruster Consumption
         subplot(nb_row, nb_col, 9);
         hold on;
         
@@ -593,7 +593,7 @@ function func_plot_orbital_control_performance(mission, i_SC)
                 
                 % Plot consumption if thrusters exist and have consumed fuel
                 if any(micro_consumption > 0)
-                    plot(time_vec, micro_consumption, '-b', 'LineWidth', 2, 'DisplayName', 'Micro');
+                    plot(time_vec, micro_consumption, '-b', 'LineWidth', 2, 'DisplayName', 'RCS');
                     
                     % Add percentage axis on the right
                     if total_initial_capacity > 0
@@ -604,19 +604,19 @@ function func_plot_orbital_control_performance(mission, i_SC)
                         yyaxis left;
                     end
                 else
-                    text(0.5, 0.5, 'No micro thruster consumption yet', 'HorizontalAlignment', 'center', 'FontSize', 12);
+                    text(0.5, 0.5, 'No RCS thruster consumption yet', 'HorizontalAlignment', 'center', 'FontSize', 12);
                 end
             else
                 text(0.5, 0.5, 'No attitude data available', 'HorizontalAlignment', 'center', 'FontSize', 12);
             end
         else
-            text(0.5, 0.5, 'No micro thrusters present', 'HorizontalAlignment', 'center', 'FontSize', 12);
+            text(0.5, 0.5, 'No RCS thrusters present', 'HorizontalAlignment', 'center', 'FontSize', 12);
         end
         
         % Add legend and labels
         legend('Location', 'northwest');
         grid on; xlabel('Time [sec]'); ylabel('Fuel Consumed [kg]');
-        title('Micro Thruster Propellant Consumption');
+        title('RCS Thruster Propellant Consumption');
         set(gca, 'FontSize', mission.storage.plot_parameters.standard_font_size, 'FontName', mission.storage.plot_parameters.standard_font_type);
         hold off;
     else
